@@ -60,7 +60,7 @@ func Apply(ctx context.Context, rel Release, userAgent string, progress Progress
 	}
 	defer os.RemoveAll(tmp)
 	dl := filepath.Join(tmp, asset.Name)
-	if err := Download(ctx, asset.URL, dl, userAgent, progress); err != nil {
+	if err := DownloadVerified(ctx, rel, asset, dl, userAgent, progress); err != nil {
 		return nil, err
 	}
 	stage, err := os.MkdirTemp(filepath.Dir(b), ".osat-update-") // mismo volumen: los mv de abajo no copian

@@ -56,7 +56,7 @@ Bajá el archivo de tu sistema de la **[última versión](https://github.com/bru
 
 ## Compilar
 
-Hace falta Go 1.25+, Node.js 18+ y la CLI de Wails:
+Hace falta Go 1.26+, Node.js 18+ y la CLI de Wails:
 
 ```bash
 go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0

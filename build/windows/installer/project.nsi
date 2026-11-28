@@ -89,7 +89,11 @@ Section
     !insertmacro wails.files
 
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
-    CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
+    # El acceso del escritorio solo al instalar a mano: el actualizador corre el instalador sin preguntas
+    # (/S) y, si el usuario lo había borrado, volvía a aparecer con cada actualización.
+    ${IfNot} ${Silent}
+        CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
+    ${EndIf}
 
     WriteUninstaller "$INSTDIR\uninstall.exe"
 

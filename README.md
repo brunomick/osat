@@ -56,7 +56,7 @@ Download the file for your system from the **[latest release](https://github.com
 
 ## Build from source
 
-You need Go 1.25+, Node.js 18+ and the Wails CLI:
+You need Go 1.26+, Node.js 18+ and the Wails CLI:
 
 ```bash
 go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0

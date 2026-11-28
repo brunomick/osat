@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -159,16 +160,21 @@ func TestSyncUpload(t *testing.T) {
 	writeLocal(t, local, ".git/config", "y", time.Time{})
 	writeLocal(t, local, "app.log", "z", time.Time{})
 	os.Mkdir(filepath.Join(local, "vacia"), 0o755)
+	want := []string{"upload a.txt", "skip enlace", "mkdirRemote sub", "upload sub/b.txt", "mkdirRemote vacia"}
 	if err := os.Symlink("a.txt", filepath.Join(local, "enlace")); err != nil {
-		t.Fatal(err)
+		// Windows no deja crear enlaces simbólicos sin el modo de desarrollador o permisos de
+		// administrador: se prueba todo lo demás.
+		if runtime.GOOS != "windows" {
+			t.Fatal(err)
+		}
+		t.Logf("sin el enlace simbólico: %v", err)
+		want = append(want[:1], want[2:]...)
 	}
 
 	req := syncReq(local, "up", "sync", "time+size")
 	req.Exclude = []string{".git", "node_modules", "*.log"}
 	p := compare(t, m, req)
-	sameStrings(t, "plan", ops(p.Actions), []string{
-		"upload a.txt", "skip enlace", "mkdirRemote sub", "upload sub/b.txt", "mkdirRemote vacia",
-	})
+	sameStrings(t, "plan", ops(p.Actions), want)
 	if p.RemoteDir != "/srv/www" || p.LocalDir != local {
 		t.Fatalf("carpetas: %q %q", p.RemoteDir, p.LocalDir)
 	}

@@ -100,7 +100,7 @@ func Apply(ctx context.Context, rel Release, userAgent string, progress Progress
 		return nil, err
 	}
 	dl := filepath.Join(tmp, asset.Name)
-	if err := Download(ctx, asset.URL, dl, userAgent, progress); err != nil {
+	if err := DownloadVerified(ctx, rel, asset, dl, userAgent, progress); err != nil {
 		os.RemoveAll(tmp)
 		return nil, err
 	}

@@ -1,0 +1,28 @@
+# Pull requests semanales con las dependencias nuevas: las de Go, las del frontend y las Actions de los
+# workflows (fijadas por commit). Las menores y los parches van juntos en un solo PR por ecosistema; las
+# versiones mayores, cada una en el suyo. CI (ci.yml) prueba cada PR, govulncheck incluido.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      frontend:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types: [minor, patch]

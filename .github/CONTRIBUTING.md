@@ -14,7 +14,7 @@ Security problems go through [SECURITY.md](SECURITY.md), not public issues.
 
 ## Setting up
 
-You need Go 1.25+, Node.js 18+ and the Wails CLI v2.16 (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0`). Platform requirements are in [docs/desarrollo.md](../docs/desarrollo.md#requisitos).
+You need Go 1.26+, Node.js 18+ and the Wails CLI v2.16 (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0`). Platform requirements are in [docs/desarrollo.md](../docs/desarrollo.md#requisitos).
 
 ```bash
 wails dev                 # app with hot reload (Linux: wails dev -tags webkit2_41)
