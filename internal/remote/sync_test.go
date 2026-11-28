@@ -175,7 +175,8 @@ func TestSyncUpload(t *testing.T) {
 	req.Exclude = []string{".git", "node_modules", "*.log"}
 	p := compare(t, m, req)
 	sameStrings(t, "plan", ops(p.Actions), want)
-	if p.RemoteDir != "/srv/www" || p.LocalDir != local {
+	wantLocal, _ := filepath.EvalSymlinks(local) // como syncLocalRoot: /var es /private/var en macOS
+	if p.RemoteDir != "/srv/www" || p.LocalDir != wantLocal {
 		t.Fatalf("carpetas: %q %q", p.RemoteDir, p.LocalDir)
 	}
 	info := runAll(t, m, p)

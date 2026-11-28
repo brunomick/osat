@@ -4,9 +4,21 @@ package localterm
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// skipWithoutWSLDistro saltea la prueba si wsl.exe está pero no hay ninguna distribución instalada (pasa, por
+// ejemplo, en los runners de Windows de GitHub): la shell abre, pero solo para decir eso.
+func skipWithoutWSLDistro(t *testing.T) {
+	t.Helper()
+	out, err := exec.Command("wsl.exe", "--list", "--quiet").Output()
+	if err != nil || strings.TrimSpace(strings.ReplaceAll(string(out), "\x00", "")) == "" {
+		t.Skip("WSL no tiene ninguna distribución instalada")
+	}
+}
 
 // Cada shell avisa la carpeta (OSC 9;9) al mostrar el prompt, también después de un cd.
 func TestShellsReportTheirFolder(t *testing.T) {
@@ -24,6 +36,9 @@ func TestShellsReportTheirFolder(t *testing.T) {
 		t.Run(c.id, func(t *testing.T) {
 			if !ids[c.id] {
 				t.Skip("no está instalada")
+			}
+			if c.id == "wsl" {
+				skipWithoutWSLDistro(t)
 			}
 			dir, err := os.MkdirTemp("", "osat-cwd-*")
 			if err != nil {
@@ -64,6 +79,7 @@ func TestSetEnvReplacesTheKey(t *testing.T) {
 
 // En WSL, una carpeta de Linux se avisa por la red interna de WSL (\\wsl.localhost\<distro>\...).
 func TestWSLReportsLinuxFoldersAsWSLLocalhost(t *testing.T) {
+	skipWithoutWSLDistro(t)
 	p, _, err := Start("wsl", "", 120, 30)
 	if err != nil {
 		t.Skip("WSL no está disponible:", err)

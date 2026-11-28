@@ -222,8 +222,9 @@ func TestBridgePromptReadyOnlyAtAPrompt(t *testing.T) {
 		}
 	}
 
-	// Con un comando corriendo (el cursor queda en una línea vacía) no está listo.
-	if err := m.TerminalSend(id, "ping -n 30 127.0.0.1\r"); err != nil {
+	// Con un comando corriendo (el cursor queda en una línea vacía) no está listo. Es uno que termina solo: con
+	// Ctrl+C la prueba dependía de que cmd lo corte, y en los runners de GitHub no siempre pasa.
+	if err := m.TerminalSend(id, "ping -n 6 127.0.0.1\r"); err != nil {
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(10 * time.Second); promptReady(s) == nil; time.Sleep(50 * time.Millisecond) {
@@ -231,12 +232,9 @@ func TestBridgePromptReadyOnlyAtAPrompt(t *testing.T) {
 			t.Fatal("con un comando corriendo no debería estar listo para recibir otro")
 		}
 	}
-	if err := m.TerminalSend(id, "\x03"); err != nil { // Ctrl+C: vuelve el prompt
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(10 * time.Second); promptReady(s) != nil; time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); promptReady(s) != nil; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("después de Ctrl+C debería volver a estar listo")
+			t.Fatal("cuando el comando termina debería volver a estar listo")
 		}
 	}
 }
