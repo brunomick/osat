@@ -5,7 +5,7 @@
   import { api, errorText, on, type BrowserBounds, type BrowserEvent } from '../lib/api'
   import { layout, paneRects } from '../lib/layout'
   import { overlayOpen } from '../lib/overlay'
-  import { credMatches, siteForTab } from '../lib/sites'
+  import { autoFillAllowed, credMatches, siteForTab } from '../lib/sites'
   import { normalizeSiteUrl, siteHost } from '../lib/siteUrl'
   import { creds, openBlankSite, openSite, patchTab, reloadCreds, reloadSites, sites, toast, type Tab } from '../lib/stores'
   import { locked } from '../lib/lock'
@@ -187,7 +187,8 @@
 
   /**
    * Al terminar de cargar una página: si hay credenciales para su dominio y la página tiene un login, la rellena
-   * (si hay una sola) o abre el panel (si hay varias); si no, cierra el que se había abierto solo. Reintenta un par de veces porque muchas páginas dibujan el
+   * (si hay una sola y la página es https o de esta PC) o abre el panel (si hay varias, o la página es http: ahí la
+   * contraseña viajaría sin cifrar y decide la persona); si no, cierra el que se había abierto solo. Reintenta un par de veces porque muchas páginas dibujan el
    * login después de cargar.
    */
   async function offerCreds() {
@@ -202,7 +203,7 @@
         // Una sola credencial para el dominio: no hay nada que elegir, se rellena sin preguntar (sin pisar lo
         // que la persona ya escribió). Si no se puede, queda la llave.
         const mine = $creds.filter((c) => credMatches(c, url))
-        if (mine.length === 1) {
+        if (mine.length === 1 && autoFillAllowed(url)) {
           try {
             await api.browserFill(id, mine[0].id, true)
             toast(tr('site.credAutoFilled', { label: mine[0].label }), 'success')

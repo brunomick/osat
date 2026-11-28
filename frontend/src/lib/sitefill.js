@@ -1,14 +1,20 @@
 // Rellena el login de la página con una credencial de los sitios. Lo embebe Go (app_sites.go, BrowserFill) y
 // lo corre en el documento principal de la página del sitio como `(<este archivo>)({domain, account, user,
 // password})`; el frontend no lo usa. Tiene que ser una sola expresión que dé la función.
-// Devuelve "ok" (rellenó algo), "host" (la página no es del dominio de la credencial: no toca nada) o "form"
-// (no encontró dónde). No envía el formulario.
+// Devuelve "ok" (rellenó algo) o "form" (no encontró dónde). No envía el formulario.
 // Con {probe: true} solo mira: devuelve "login" si hay dónde escribir (contraseña, usuario o cuenta) o "none", sin
-// comprobar el dominio ni tocar nada (para ofrecer el panel de credenciales). Con {auto: true} (relleno sin preguntar)
-// no pisa un campo que ya tenga algo escrito.
+// tocar nada (para ofrecer el panel de credenciales).
+// Con {auto: true} (el relleno que hace osat solo, sin preguntar) no pisa un campo que ya tenga algo escrito y solo
+// rellena en el dominio de la credencial ("host" si no) y por https o en esta PC ("insecure" si no: por http la
+// contraseña viajaría sin cifrar). Sin auto, es el relleno que pidió la persona desde el panel: va con la credencial
+// que eligió, sea del sitio que sea.
 (function (d) {
   var host = location.hostname.toLowerCase()
-  if (!d.probe && (!d.domain || (host !== d.domain && host.slice(-d.domain.length - 1) !== '.' + d.domain))) return 'host'
+  if (d.auto) {
+    if (!d.domain || (host !== d.domain && host.slice(-d.domain.length - 1) !== '.' + d.domain)) return 'host'
+    var local = host === 'localhost' || host.slice(-10) === '.localhost' || /^127\./.test(host) || host === '[::1]'
+    if (location.protocol !== 'https:' && !local) return 'insecure'
+  }
 
   function type(e) {
     return (e.getAttribute('type') || 'text').toLowerCase()

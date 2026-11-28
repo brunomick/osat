@@ -35,3 +35,20 @@ export function credMatches(c: Cred, url: string): boolean {
   const host = siteHost(url).toLowerCase()
   return host === d || host.endsWith('.' + d)
 }
+
+/**
+ * ¿osat puede rellenar solo (sin preguntar) el login de esta dirección? Solo por https o en esta PC: por http la
+ * contraseña viajaría sin cifrar. Si no, se abre el panel de credenciales y la persona decide. Es la misma regla que
+ * aplica sitefill.js en la página.
+ */
+export function autoFillAllowed(url: string): boolean {
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return false
+  }
+  if (u.protocol === 'https:') return true
+  const h = u.hostname.toLowerCase()
+  return u.protocol === 'http:' && (h === 'localhost' || h.endsWith('.localhost') || /^127\./.test(h) || h === '[::1]')
+}

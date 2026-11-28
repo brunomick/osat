@@ -3,6 +3,8 @@ frontend/node_modules/
 frontend/dist/
 frontend/wailsjs/
 frontend/package.json.md5
+# Vite los deja si se corta mientras carga vite.config.ts.
+frontend/vite.config.ts.timestamp-*
 *.exe
 .DS_Store
 .superpowers/

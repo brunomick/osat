@@ -46,9 +46,10 @@ func (a *App) CredGet(id string) (store.CredData, error) {
 func (a *App) CredDelete(id string) error { return a.store.DeleteCred(id) }
 
 // BrowserFill rellena el login de la página de la pestaña id con la credencial credID (sin enviarlo). Los
-// datos no pasan por el frontend: van del keyring al script. Solo con osat desbloqueado y en el dominio de la
-// credencial, que comprueba el propio script contra la página que está cargada en ese momento. auto (el relleno que
-// hace osat solo, sin preguntar) no pisa lo que la persona ya escribió.
+// datos no pasan por el frontend: van del keyring al script. Solo con osat desbloqueado. auto es el relleno que
+// hace osat solo, sin preguntar: no pisa lo que la persona ya escribió y solo va en el dominio de la credencial y
+// por https (o en esta PC), que comprueba el propio script contra la página que está cargada en ese momento. Sin
+// auto, la persona eligió la credencial en el panel: se rellena aunque sea de otro sitio.
 func (a *App) BrowserFill(id, credID string, auto bool) error {
 	if a.lock != nil && a.lock.Locked() {
 		return i18n.Err("app.osatIsLocked")
@@ -63,7 +64,7 @@ func (a *App) BrowserFill(id, credID string, auto bool) error {
 	if err != nil {
 		return err
 	}
-	if domain == "" {
+	if auto && domain == "" {
 		return i18n.Err("app.siteCredNoDomain")
 	}
 	eng, err := a.engine()
@@ -91,6 +92,8 @@ func (a *App) BrowserFill(id, credID string, auto bool) error {
 		return nil
 	case "host":
 		return i18n.Err("app.siteFillWrongHost", domain)
+	case "insecure":
+		return i18n.Err("app.siteFillInsecure")
 	case "form":
 		return i18n.Err("app.siteFillNoForm")
 	}

@@ -64,19 +64,24 @@ func TestBrowserFill(t *testing.T) {
 		t.Fatalf("automático: %v, …%s", err, eng.script[len(eng.script)-60:])
 	}
 
-	for out, key := range map[string]string{`"host"`: "panel.empresa.com", `"form"`: "login", `null`: ""} {
+	for out, key := range map[string]string{`"host"`: "panel.empresa.com", `"insecure"`: "https", `"form"`: "login", `null`: ""} {
 		eng.out = out
 		if err := a.BrowserFill("t1", c.ID, false); err == nil || !strings.Contains(err.Error(), key) {
 			t.Errorf("con %s: %v", out, err)
 		}
 	}
+	eng.out = `"ok"`
 
-	// Sin dominio no se inyecta nada.
+	// Sin dominio, el automático no inyecta nada; el que pide la persona desde el panel, sí (eligió la credencial).
 	nd, _ := a.CredSave(store.CredInput{Label: "sin dominio", Password: "x"})
 	eng.script = ""
-	if err := a.BrowserFill("t1", nd.ID, false); err == nil || eng.script != "" {
-		t.Fatalf("sin dominio: %v, script %q", err, eng.script)
+	if err := a.BrowserFill("t1", nd.ID, true); err == nil || eng.script != "" {
+		t.Fatalf("sin dominio, automático: %v, script %q", err, eng.script)
 	}
+	if err := a.BrowserFill("t1", nd.ID, false); err != nil || !strings.HasSuffix(eng.script, `"password":"x"})`) {
+		t.Fatalf("sin dominio, pedido: %v, …%s", err, eng.script[max(0, len(eng.script)-40):])
+	}
+	eng.script = ""
 
 	// Bloqueado tampoco.
 	a.lock = applock.New(func(string, string) (string, error) { return "hash", nil }, nil, nil)

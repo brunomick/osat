@@ -102,21 +102,37 @@ func TestCredsLostKey(t *testing.T) {
 	}
 }
 
-// Una clave dañada no traba nada: se crea otra (lo cifrado con la vieja se recarga editando).
-func TestCredsBrokenKey(t *testing.T) {
+// Una clave que está pero no se puede abrir no se reemplaza: con otra, las credenciales guardadas se perderían para
+// siempre. Guardar falla y avisa; si la clave vuelve a abrirse (el error era pasajero), todo sigue como estaba.
+func TestCredsUnreadableKeyIsNotReplaced(t *testing.T) {
 	keyring.MockInit()
 	s := newTestStore(t)
 	a := mustSaveCred(t, s, CredInput{Label: "AWS", Password: "hunter2"})
+	good, err := os.ReadFile(s.credKeyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(s.credKeyPath(), []byte("basura"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	n := reloadCreds(t, s)
 	if _, err := n.CredData(a.ID); credsCode(err) != CodeCredsLost {
-		t.Fatalf("con la clave dañada: %v", err)
+		t.Fatalf("con la clave que no se abre: %v", err)
 	}
-	b := mustSaveCred(t, n, CredInput{Label: "Hosting", Password: "pw-hosting"})
-	if d, err := reloadCreds(t, n).CredData(b.ID); err != nil || d.Password != "pw-hosting" {
-		t.Fatalf("con la clave nueva: %+v, %v", d, err)
+	_, err = n.SaveCred(CredInput{Label: "Hosting", Password: "pw-hosting"})
+	if err == nil || !strings.Contains(err.Error(), "credentials.key") {
+		t.Fatalf("guardar tiene que fallar y nombrar la clave: %v", err)
+	}
+	if b, _ := os.ReadFile(s.credKeyPath()); string(b) != "basura" {
+		t.Fatal("la clave que no se abre no se tiene que reemplazar")
+	}
+
+	// La clave vuelve a abrirse: la credencial de antes sigue ahí, sin reiniciar osat.
+	if err := os.WriteFile(s.credKeyPath(), good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := n.CredData(a.ID); err != nil || d.Password != "hunter2" {
+		t.Fatalf("con la clave de vuelta: %+v, %v", d, err)
 	}
 }
 

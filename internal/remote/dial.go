@@ -18,6 +18,7 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 
 	"osat/internal/i18n"
+	"osat/internal/keyfile"
 	"osat/internal/store"
 	"osat/internal/vpn"
 )
@@ -51,7 +52,7 @@ func authMethods(c store.Connection, secret string, kbd func(password string) ss
 	cleanup := func() {}
 	switch c.AuthType {
 	case store.AuthKey:
-		pem, err := os.ReadFile(ExpandHome(c.KeyPath))
+		pem, err := keyfile.Read(ExpandHome(c.KeyPath)) // las copiadas en keys\ van protegidas (keyfile)
 		if err != nil {
 			return nil, cleanup, i18n.Err("remote.couldnTReadThePrivate", err)
 		}

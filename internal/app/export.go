@@ -12,6 +12,7 @@ import (
 
 	"osat/internal/i18n"
 	"osat/internal/importer"
+	"osat/internal/keyfile"
 	"osat/internal/osatfile"
 	"osat/internal/remote"
 	"osat/internal/store"
@@ -119,7 +120,7 @@ func (a *App) exportEntries(ids []string, withSecrets bool) ([]osatfile.Entry, e
 				e.Secret = a.store.Secret(c.ID)
 			}
 			if c.AuthType == store.AuthKey {
-				key, err := os.ReadFile(remote.ExpandHome(c.KeyPath))
+				key, err := keyfile.Read(remote.ExpandHome(c.KeyPath))
 				if err != nil {
 					return nil, i18n.Err("app.sCouldnTReadThe", c.Name, err)
 				}

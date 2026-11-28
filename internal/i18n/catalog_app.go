@@ -7,6 +7,7 @@ func init() {
 		"app.thatForwardNoLongerExists":        {es: "ese reenvío ya no existe", en: "that forward no longer exists"},
 		"app.connectionDoesNotExist":           {es: "conexión inexistente", en: "connection does not exist"},
 		"app.siteCredNoDomain":                 {es: "la credencial no tiene dominio: agregalo para poder rellenar el login", en: "the credential has no domain: add one to fill in the login"},
+		"app.siteFillInsecure":                 {es: "la página no usa https: osat no rellena solo la contraseña ahí", en: "the page doesn't use https: osat doesn't fill in the password there by itself"},
 		"app.siteFillWrongHost":                {es: "la página no es de %s: no se rellenó nada", en: "the page is not on %s: nothing was filled in"},
 		"app.siteFillNoForm":                   {es: "no se encontró un login para rellenar en la página", en: "no login to fill in was found on the page"},
 		"app.siteFillFailed":                   {es: "no se pudo rellenar el login de la página", en: "couldn't fill in the login on the page"},

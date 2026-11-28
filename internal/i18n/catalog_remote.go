@@ -3,6 +3,10 @@ package i18n
 // Textos de internal/remote.
 func init() {
 	for k, v := range map[string]entry{
+		"keyfile.unreadable": {
+			es: "la clave privada que osat guardó al importarla está protegida para otra cuenta o PC: volvé a importarla",
+			en: "the private key osat saved when importing it is protected for another account or PC: import it again",
+		},
 		"remote.theSessionIsNotSftp":             {es: "la sesión no es SFTP", en: "the session is not SFTP"},
 		"remote.thereIsNothingToCompress":        {es: "no hay nada para comprimir", en: "there is nothing to compress"},
 		"remote.typeANameForThe":                 {es: "escribí un nombre para el archivo", en: "type a name for the file"},

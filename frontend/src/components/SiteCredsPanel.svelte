@@ -15,8 +15,8 @@
   // credenciales. Va al costado de la
   // página y le quita ancho (la vista nativa se dibuja encima de todo: no puede flotar sobre ella sin taparla).
   // No toma el foco: la persona puede estar escribiendo en la página. Muestra todas las credenciales: primero las del
-  // dominio de la página (las únicas que se pueden rellenar ahí) y después las otras, para copiar. Desde acá se
-  // agregan, editan y borran.
+  // dominio de la página, con Rellenar en color, y después las otras, que también se pueden rellenar (Rellenar sin
+  // color: la persona eligió esa credencial para esta página) o copiar. Desde acá se agregan, editan y borran.
 
   /** La pestaña del sitio y la dirección de su página. */
   export let tabId: string
@@ -37,8 +37,8 @@
 
   $: sorted = [...$creds].sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }))
   $: groups = [
-    { key: 'page', title: $t('site.credsForPage'), list: sorted.filter((c) => credMatches(c, url)), canFill: true },
-    { key: 'other', title: $t('site.credsOther'), list: sorted.filter((c) => !credMatches(c, url)), canFill: false },
+    { key: 'page', title: $t('site.credsForPage'), list: sorted.filter((c) => credMatches(c, url)), forPage: true },
+    { key: 'other', title: $t('site.credsOther'), list: sorted.filter((c) => !credMatches(c, url)), forPage: false },
   ].filter((g) => g.list.length)
 
   // sorted cambia con $creds: si se edita alguna, se vuelve a leer.
@@ -165,11 +165,9 @@
               </button>
             </span>
           {/each}
-          {#if g.canFill}
-            <button type="button" class="primary" disabled={!!busy} on:click={() => fill(c)}>
-              {busy === c.id ? '…' : $t('site.credFill')}
-            </button>
-          {/if}
+          <button type="button" class="fill" class:primary={g.forPage} disabled={!!busy} on:click={() => fill(c)}>
+            {busy === c.id ? '…' : $t('site.credFill')}
+          </button>
         </li>
       {/each}
     </ul>
@@ -277,7 +275,7 @@
   .icon.on {
     color: var(--accent);
   }
-  li button.primary {
+  li button.fill {
     align-self: flex-start;
     padding: 2px 12px;
     font-size: 12px;

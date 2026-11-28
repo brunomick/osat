@@ -19,6 +19,7 @@ import (
 	"golang.org/x/crypto/argon2"
 
 	"osat/internal/i18n"
+	"osat/internal/keyfile"
 	"osat/internal/store"
 )
 
@@ -194,13 +195,13 @@ func SaveKey(dir, name string, key []byte) (string, error) {
 	ext := filepath.Ext(base)
 	sum := sha256.Sum256(key)
 	p := filepath.Join(dir, strings.TrimSuffix(base, ext)+"-"+hex.EncodeToString(sum[:4])+ext)
-	if b, err := os.ReadFile(p); err == nil && bytes.Equal(b, key) {
+	if b, err := keyfile.Read(p); err == nil && bytes.Equal(b, key) {
 		return p, nil
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(p, key, 0o600); err != nil {
+	if err := keyfile.Write(p, key); err != nil { // en Windows, protegida con DPAPI (ver keyfile)
 		return "", err
 	}
 	return p, nil

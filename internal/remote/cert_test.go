@@ -14,6 +14,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 
+	"osat/internal/keyfile"
 	"osat/internal/store"
 )
 
@@ -124,6 +125,28 @@ func TestUserCertificate(t *testing.T) {
 		}
 		if err := loginWith(addr, methods); err != nil {
 			t.Fatalf("no entró con el certificado: %v", err)
+		}
+	})
+
+	// Las claves que osat copia en keys\ al importar un .osat van protegidas (keyfile): igual entran.
+	t.Run("con la clave protegida en keys entra", func(t *testing.T) {
+		dir := t.TempDir()
+		signer, priv := newSigner(t)
+		path := writeKey(t, dir, priv)
+		plain, _ := os.ReadFile(path)
+		if err := keyfile.Write(path, plain); err != nil {
+			t.Fatal(err)
+		}
+		cert := signUserCert(t, ca, signer.PublicKey())
+		if err := os.WriteFile(path+"-cert.pub", ssh.MarshalAuthorizedKey(cert), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		methods, _, err := authMethods(store.Connection{AuthType: store.AuthKey, KeyPath: path}, "", kbd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := loginWith(addr, methods); err != nil {
+			t.Fatalf("no entró con la clave protegida: %v", err)
 		}
 	})
 

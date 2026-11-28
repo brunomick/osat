@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Cred, Site } from './api'
-import { credMatches, filterSites, placeBeforeId, siteForTab } from './sites'
+import { autoFillAllowed, credMatches, filterSites, placeBeforeId, siteForTab } from './sites'
 
 const s = (id: string, name: string, url: string, order: number): Site => ({ id, name, url, order })
 const list = [s('c', 'Consola AWS', 'https://console.aws.amazon.com', 3), s('a', 'Hosting', 'https://panel.hosting.com', 1), s('b', 'DNS', 'https://dns.example.org', 2)]
@@ -73,5 +73,23 @@ describe('credMatches', () => {
   it('sin dominio, nunca', () => {
     expect(credMatches(c(), 'https://empresa.com/')).toBe(false)
     expect(credMatches(c(''), '')).toBe(false)
+  })
+})
+
+describe('autoFillAllowed', () => {
+  it('por https, sí', () => {
+    expect(autoFillAllowed('https://panel.empresa.com/login')).toBe(true)
+  })
+  it('por http, solo en esta PC', () => {
+    expect(autoFillAllowed('http://panel.empresa.com/login')).toBe(false)
+    expect(autoFillAllowed('http://10.0.0.5:8080/')).toBe(false)
+    for (const u of ['http://localhost:3000/', 'http://app.localhost/', 'http://127.0.0.1:8080/', 'http://[::1]/']) {
+      expect(autoFillAllowed(u)).toBe(true)
+    }
+  })
+  it('otra cosa, no', () => {
+    expect(autoFillAllowed('')).toBe(false)
+    expect(autoFillAllowed('file:///C:/x.html')).toBe(false)
+    expect(autoFillAllowed('no es una url')).toBe(false)
   })
 })

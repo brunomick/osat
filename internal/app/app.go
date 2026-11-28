@@ -24,6 +24,7 @@ import (
 	"osat/internal/browser"
 	"osat/internal/i18n"
 	"osat/internal/importer"
+	"osat/internal/keyfile"
 	"osat/internal/localfs"
 	"osat/internal/localterm"
 	"osat/internal/osdrag"
@@ -93,6 +94,10 @@ func NewApp(cfg settings.Settings) (*App, error) {
 	// Las credenciales de los sitios de antes del cifrado se cifran ahora (store/credvault.go).
 	if err := st.SealCreds(); err != nil {
 		slog.Warn("no se pudieron cifrar las credenciales de los sitios", "err", err)
+	}
+	// Las claves que versiones anteriores copiaron sin proteger en keys\ (al importar un .osat) se protegen ahora.
+	if err := keyfile.SealDir(filepath.Join(st.Dir(), "keys")); err != nil {
+		slog.Warn("no se pudieron proteger las claves importadas", "err", err)
 	}
 	return a, nil
 }

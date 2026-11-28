@@ -71,12 +71,28 @@ describe('sitefill', () => {
     expect([val('h'), val('d'), val('u'), val('p')]).toEqual(['', '', 'admin', 'hunter2'])
   })
 
-  it('no rellena en otro dominio', () => {
+  it('el relleno automático no va en otro dominio', () => {
     document.body.innerHTML = `<input id="u" name="user"><input id="p" type="password">`
-    expect(fill({ ...cred, domain: 'empresa.com' })).toBe('host')
-    expect(fill({ ...cred, domain: 'calhost' })).toBe('host') // "localhost" termina igual pero no es subdominio
-    expect(fill({ ...cred, domain: '' })).toBe('host')
+    expect(fill({ ...cred, domain: 'empresa.com', auto: true })).toBe('host')
+    expect(fill({ ...cred, domain: 'calhost', auto: true })).toBe('host') // "localhost" termina igual pero no es subdominio
+    expect(fill({ ...cred, domain: '', auto: true })).toBe('host')
     expect([val('u'), val('p')]).toEqual(['', ''])
+  })
+
+  it('el que pide la persona va con cualquier credencial, sea del sitio que sea', () => {
+    document.body.innerHTML = `<input id="u" name="user"><input id="p" type="password">`
+    expect(fill({ ...cred, domain: 'empresa.com' })).toBe('ok')
+    expect([val('u'), val('p')]).toEqual(['admin', 'hunter2'])
+    document.body.innerHTML = `<input id="u" name="user"><input id="p" type="password">`
+    expect(fill({ ...cred, domain: '' })).toBe('ok')
+  })
+
+  it('el relleno automático va por http solo en esta PC', () => {
+    // jsdom corre en http://localhost: es esta PC, así que se rellena (la prueba con otro host está en
+    // sitefill.http.test.ts).
+    expect(location.protocol).toBe('http:')
+    document.body.innerHTML = `<input id="u" name="user"><input id="p" type="password">`
+    expect(fill({ ...cred, auto: true })).toBe('ok')
   })
 
   it('los datos vacíos no pisan lo que ya está escrito', () => {

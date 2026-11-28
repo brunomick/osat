@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
+	"osat/internal/keyfile"
 	"osat/internal/store"
 )
 
@@ -100,7 +100,7 @@ func TestSaveKey(t *testing.T) {
 	if filepath.Dir(p1) != dir {
 		t.Fatalf("quedó fuera de la carpeta: %s", p1)
 	}
-	if b, _ := os.ReadFile(p1); string(b) != "A" {
+	if b, _ := keyfile.Read(p1); string(b) != "A" { // en Windows queda protegida en el disco (keyfile)
 		t.Fatalf("contenido %q", b)
 	}
 	// La misma clave otra vez: mismo archivo.

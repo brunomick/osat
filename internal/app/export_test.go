@@ -9,6 +9,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
+	"osat/internal/keyfile"
 	"osat/internal/osatfile"
 	"osat/internal/store"
 )
@@ -115,7 +116,7 @@ func TestExportImportWithSecretsAndKeys(t *testing.T) {
 	if want := filepath.Join(dst.store.Dir(), "keys"); filepath.Dir(web.KeyPath) != want || filepath.Ext(web.KeyPath) != ".ppk" {
 		t.Fatalf("clave en %s, quería un .ppk en %s", web.KeyPath, want)
 	}
-	if b, err := os.ReadFile(web.KeyPath); err != nil || string(b) != string(ppk) {
+	if b, err := keyfile.Read(web.KeyPath); err != nil || string(b) != string(ppk) {
 		t.Fatalf("clave importada = %q, %v", b, err)
 	}
 	if s := dst.store.Secret(web.ID); s != "frase de la clave" {

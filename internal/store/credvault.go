@@ -19,8 +19,11 @@ import (
 // No pide nada: no es una contraseña. Un programa que vaya a buscar a propósito el archivo de osat, corriendo como
 // la misma persona, sí puede descifrarlas.
 //
-// Si la clave se pierde (se borró, o la carpeta de datos vino de otra PC), la lista (etiqueta y dominio, en
-// credentials.json) queda y cada credencial se vuelve a cargar editándola.
+// Si la clave no está (se borró), la lista (etiqueta y dominio, en credentials.json) queda y cada credencial se
+// vuelve a cargar editándola. Si está pero no se puede abrir (un error de DPAPI, un perfil de Windows restaurado,
+// la carpeta de datos vino de otra PC), no se reemplaza: con otra clave, las credenciales guardadas se perderían
+// para siempre, y el error puede ser pasajero. Guardar falla y avisa; quien trajo la carpeta de otra PC saca
+// credentials.key a mano y las vuelve a cargar.
 
 // CodeCredsLost: los datos de la credencial no se pueden descifrar con la clave de esta PC.
 const CodeCredsLost = "CREDS_LOST"
@@ -51,19 +54,21 @@ func gcmOf(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-// credKeyLocked devuelve la clave, leyéndola (o creándola) la primera vez (s.keyMu tomado). Una clave dañada se
-// reemplaza por una nueva: lo cifrado con la vieja queda perdido, pero lo nuevo se puede guardar.
+// credKeyLocked devuelve la clave, leyéndola (o creándola, si no hay archivo) la primera vez (s.keyMu tomado).
+// Una clave que está pero no se puede abrir no se reemplaza (ver arriba) y se vuelve a probar en la próxima llamada.
 func (s *Store) credKeyLocked() ([]byte, error) {
 	if s.siteKey != nil {
 		return s.siteKey, nil
 	}
 	b, err := os.ReadFile(s.credKeyPath())
 	if err == nil {
-		if key, err := unprotectKey(b); err == nil && len(key) == 32 {
+		key, err := unprotectKey(b)
+		if err == nil && len(key) == 32 {
 			s.siteKey = key
 			return key, nil
 		}
-		slog.Warn("credenciales de los sitios: la clave no se pudo leer, se crea otra", "err", err)
+		slog.Error("credenciales de los sitios: la clave no se pudo abrir; no se reemplaza", "err", err, "len", len(key))
+		return nil, i18n.Err("data.credKeyUnreadable", s.credKeyPath())
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -130,7 +135,7 @@ func (s *Store) writeCred(id string, d CredData) error {
 	}
 	key, err := s.credKeyGet()
 	if err != nil {
-		return i18n.Err("data.couldnTSaveTheSecret", err)
+		return err
 	}
 	g, err := gcmOf(key)
 	if err != nil {
