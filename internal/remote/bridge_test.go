@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,73 @@ func TestBridgeRunCommandReturnsOutputSinceTheCommand(t *testing.T) {
 	}
 }
 
+// Lo que el usuario dejó a medio escribir en el prompt se borra antes de tipear el comando: no se
+// suma a él ni se ejecuta.
+func TestBridgeRunCommandClearsTheLineFirst(t *testing.T) {
+	m := newBridgeManager(t)
+	id := openCmd(t, m)
+	if err := m.SetShared(id, true); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := m.sharedSession(id)
+	for deadline := time.Now().Add(10 * time.Second); promptReady(s) != nil; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("cmd no mostró su prompt")
+		}
+	}
+	if err := m.TerminalSend(id, "echo PELIGRO"); err != nil { // sin Enter
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if line, _ := s.screen.CursorLine(); strings.HasSuffix(line, "echo PELIGRO") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cmd no mostró lo escrito")
+		}
+	}
+	out, timedOut, err := m.TerminalRun(id, "echo osat-limpio", 20*time.Second)
+	if err != nil || timedOut {
+		t.Fatalf("TerminalRun: err=%v timedOut=%v out=%q", err, timedOut, out)
+	}
+	if strings.Contains(out, "PELIGRO") || !strings.Contains(out, "osat-limpio") {
+		t.Fatalf("lo escrito antes no se borró: %q", out)
+	}
+}
+
+// Las teclas que borran la línea según la shell.
+func TestBridgeLineClear(t *testing.T) {
+	if got := lineClear(&Session{}); got != "\x05\x15" {
+		t.Fatalf("SSH: %q", got)
+	}
+	if got := lineClear(&Session{shell: "bash"}); got != "\x05\x15" {
+		t.Fatalf("bash: %q", got)
+	}
+	want := "\x05\x15"
+	if runtime.GOOS == "windows" {
+		want = "\x1b"
+	}
+	for _, sh := range []string{"cmd", "powershell", "pwsh"} {
+		if got := lineClear(&Session{shell: sh}); got != want {
+			t.Fatalf("%s: %q", sh, got)
+		}
+	}
+}
+
+// El prompt de PowerShell o cmd (por ejemplo en un servidor Windows por SSH) también se reconoce.
+func TestBridgeWindowsPrompt(t *testing.T) {
+	for _, p := range []string{`PS C:\Users\ana>`, `PS /home/ana>`, `C:\Windows\system32>`, `D:\>`} {
+		if !windowsPrompt.MatchString(p) {
+			t.Errorf("%q debería reconocerse como prompt de Windows", p)
+		}
+	}
+	for _, p := range []string{`ana@web:~$`, `[root@db ~]#`, `>`, `>>>`, `ana@web:/srv> `} {
+		if windowsPrompt.MatchString(p) {
+			t.Errorf("%q no es un prompt de Windows", p)
+		}
+	}
+}
+
 func TestBridgeRunCommandTimesOut(t *testing.T) {
 	m := newBridgeManager(t)
 	id := openCmd(t, m)
@@ -134,19 +202,23 @@ func TestBridgeRunCommandTimesOut(t *testing.T) {
 	}
 }
 
-// TerminalReady: solo con la terminal esperando un comando en un prompt.
-func TestBridgeTerminalReadyOnlyAtAShellPrompt(t *testing.T) {
+// promptReady: solo con la terminal esperando un comando en un prompt.
+func TestBridgePromptReadyOnlyAtAPrompt(t *testing.T) {
 	m := newBridgeManager(t)
 	id := openCmd(t, m)
 	if err := m.SetShared(id, true); err != nil {
 		t.Fatal(err)
 	}
+	s, err := m.sharedSession(id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if m.TerminalReady(id) == nil {
+		if promptReady(s) == nil {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("cmd en su prompt debería estar listo: %v", m.TerminalReady(id))
+			t.Fatalf("cmd en su prompt debería estar listo: %v", promptReady(s))
 		}
 	}
 
@@ -154,7 +226,7 @@ func TestBridgeTerminalReadyOnlyAtAShellPrompt(t *testing.T) {
 	if err := m.TerminalSend(id, "ping -n 30 127.0.0.1\r"); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); m.TerminalReady(id) == nil; time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); promptReady(s) == nil; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("con un comando corriendo no debería estar listo para recibir otro")
 		}
@@ -162,10 +234,29 @@ func TestBridgeTerminalReadyOnlyAtAShellPrompt(t *testing.T) {
 	if err := m.TerminalSend(id, "\x03"); err != nil { // Ctrl+C: vuelve el prompt
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); m.TerminalReady(id) != nil; time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); promptReady(s) != nil; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("después de Ctrl+C debería volver a estar listo")
 		}
+	}
+}
+
+// TerminalReady (lo que pide run_readonly_command): nunca en cmd ni PowerShell, donde el filtro de
+// solo lectura no vale.
+func TestBridgeTerminalReadyRefusesWindowsShells(t *testing.T) {
+	m := newBridgeManager(t)
+	id := openCmd(t, m)
+	if err := m.SetShared(id, true); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := m.sharedSession(id)
+	for deadline := time.Now().Add(10 * time.Second); promptReady(s) != nil; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("cmd no mostró su prompt")
+		}
+	}
+	if err := m.TerminalReady(id); err == nil || !strings.Contains(err.Error(), "PowerShell or cmd") {
+		t.Fatalf("en cmd no debería estar listo para comandos de solo lectura: %v", err)
 	}
 
 	m.UnshareAll()

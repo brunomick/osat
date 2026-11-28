@@ -20,17 +20,23 @@ func newBridgeApp(t *testing.T, dir string) *App {
 	return a
 }
 
-func TestBridgeIsOnTheFirstTimeAndKeepsItsTokenAndChoice(t *testing.T) {
+func TestBridgeIsOffTheFirstTimeAndKeepsItsTokenAndChoice(t *testing.T) {
 	dir := t.TempDir()
 
-	// Primera vez (no hay bridge.json): encendido de entrada.
+	// Primera vez (no hay bridge.json): apagado, sin abrir ningún puerto, hasta que el usuario lo encienda.
 	first := newBridgeApp(t, dir)
-	st := first.BridgeStatus()
-	if !st.Enabled || st.Token == "" || st.Port == 0 {
-		t.Fatalf("la primera vez debería arrancar encendido: %+v", st)
+	if st := first.BridgeStatus(); st.Enabled {
+		t.Fatalf("la primera vez debería arrancar apagado: %+v", st)
+	}
+	if running, _ := first.bridge.srv.Running(); running {
+		t.Fatal("apagado no debería escuchar en ningún puerto")
+	}
+	st, err := first.BridgeSetEnabled(true)
+	if err != nil || !st.Enabled || st.Token == "" || st.Port == 0 {
+		t.Fatalf("encenderlo: %+v, %v", st, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "bridge.json")); err != nil {
-		t.Fatalf("el token tiene que quedar guardado desde el primer arranque: %v", err)
+		t.Fatalf("el token tiene que quedar guardado al encenderlo: %v", err)
 	}
 	first.bridge.srv.Stop()
 
@@ -117,11 +123,11 @@ func TestBridgeWaitsForThePreferredPortToFree(t *testing.T) {
 func TestBridgeModeIsSavedAndChangesTheRules(t *testing.T) {
 	dir := t.TempDir()
 	a := newBridgeApp(t, dir)
-	st := a.BridgeStatus()
-	if st.Mode != "ask" || !strings.Contains(st.Permissions, `"ask"`) {
+	st, err := a.BridgeSetEnabled(true)
+	if err != nil || st.Mode != "ask" || !strings.Contains(st.Permissions, `"ask"`) {
 		t.Fatalf("debería arrancar con permisos: %+v", st)
 	}
-	st, err := a.BridgeSetMode("auto")
+	st, err = a.BridgeSetMode("auto")
 	if err != nil || st.Mode != "auto" {
 		t.Fatalf("auto: %+v, %v", st, err)
 	}

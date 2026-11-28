@@ -3,6 +3,8 @@ package remote
 import (
 	"errors"
 	"io"
+	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -66,10 +68,17 @@ func (m *Manager) SharedTerminals() []bridge.Terminal {
 	return out
 }
 
+// windowsShell: las shells de este equipo que no son POSIX. El filtro de solo lectura (paquete
+// readonly) sigue las reglas de un shell POSIX: en PowerShell `ls env:` lista las variables de
+// entorno y en cmd `echo %VAR%` las expande.
+func windowsShell(id string) bool { return id == "powershell" || id == "pwsh" || id == "cmd" }
+
+// windowsPrompt reconoce el prompt de PowerShell (PS C:\x>) y el de cmd (C:\x>), por ejemplo en
+// un servidor Windows por SSH o si se abrió PowerShell dentro de otra terminal.
+var windowsPrompt = regexp.MustCompile(`^PS .*>$|^[A-Za-z]:\\[^>]*>$`)
+
 // TerminalReady dice si la terminal parece estar esperando un comando en un
-// prompt de shell. Si hay un programa de pantalla completa (vim, less...) o el
-// cursor está al principio de una línea vacía (algo que lee entrada sin prompt),
-// lo que se tipee iría a parar ahí y no se ejecutaría como comando.
+// prompt de una shell POSIX, para correr ahí lo que aprobó el filtro de solo lectura.
 func (m *Manager) TerminalReady(id string) error {
 	s, err := m.sharedSession(id)
 	if err != nil {
@@ -80,6 +89,17 @@ func (m *Manager) TerminalReady(id string) error {
 		// (JavaScript) no prueba nada.
 		return errors.New("this terminal is a MongoDB shell (mongosh, JavaScript), not a system shell, so osat cannot verify commands as read-only here: use run_command, which asks the user for approval")
 	}
+	_, before := s.screen.CursorLine()
+	if windowsShell(s.shell) || windowsPrompt.MatchString(before) {
+		return errors.New("this terminal is PowerShell or cmd, not a POSIX shell, so osat cannot verify commands as read-only here: use run_command, which asks the user for approval")
+	}
+	return promptReady(s)
+}
+
+// promptReady dice si la terminal parece estar esperando un comando en un prompt. Si hay un
+// programa de pantalla completa (vim, less...) o el cursor está al principio de una línea vacía
+// (algo que lee entrada sin prompt), lo que se tipee iría a parar ahí y no se ejecutaría como comando.
+func promptReady(s *Session) error {
 	if s.screen.InAltScreen() {
 		return errors.New("the terminal is running a full-screen program (vim, less, top...): ask the user to leave it first")
 	}
@@ -136,8 +156,38 @@ func (m *Manager) TerminalRun(id, command string, timeout time.Duration) (string
 	return m.typeAndWait(s, command, timeout)
 }
 
-// typeAndWait tipea el comando (una línea) y espera a que la salida se asiente.
+// lineClear: las teclas que borran lo que haya escrito en la línea del prompt. Si el usuario dejó
+// algo a medio escribir (`sudo rm -rf /srv/x `), el comando se le sumaría y se ejecutaría todo junto.
+// En cmd y en PowerShell de Windows, Esc borra la línea. En el resto (bash, zsh, fish, mongosh,
+// PowerShell en modo Emacs fuera de Windows) Ctrl+E va al final y Ctrl+U borra hasta el principio.
+func lineClear(s *Session) string {
+	if runtime.GOOS == "windows" && windowsShell(s.shell) {
+		return "\x1b"
+	}
+	return "\x05\x15"
+}
+
+// Cuánto se espera a que la shell redibuje la línea borrada antes de tomar el prompt. Si no había
+// nada escrito no redibuja y se espera todo clearWait.
+const (
+	clearWait  = 300 * time.Millisecond
+	clearQuiet = 100 * time.Millisecond
+)
+
+// typeAndWait borra la línea del prompt, tipea el comando (una línea) y espera a que la salida se asiente.
 func (m *Manager) typeAndWait(s *Session, command string, timeout time.Duration) (string, bool, error) {
+	c0, _ := s.screen.Writes()
+	if _, err := io.WriteString(s.stdin, lineClear(s)); err != nil {
+		return "", false, err
+	}
+	// La shell procesa las teclas en orden, así que el comando nunca se suma a lo que había aunque el
+	// redibujo llegue tarde; la espera es solo para tomar el prompt ya limpio.
+	for start := time.Now(); time.Since(start) < clearWait; time.Sleep(runPoll) {
+		if w, last := s.screen.Writes(); w > c0 && time.Since(last) >= clearQuiet {
+			break
+		}
+	}
+
 	_, prompt := s.screen.CursorLine() // lo que hay antes del cursor: el prompt
 	mark := s.screen.Mark()
 	w0, _ := s.screen.Writes()

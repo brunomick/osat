@@ -141,6 +141,7 @@ type Session struct {
 	shared *sharedClient // nil en las terminales de este equipo (ver localterm.go)
 	ssh    *ssh.Session
 	local  localterm.Proc
+	shell  string // la shell de las terminales de este equipo (localterm.Shell.ID); "" en las SSH
 	stdin  io.Writer
 	sftp   *sftp.Client
 

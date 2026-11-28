@@ -95,11 +95,7 @@ func (a *App) initBridge(dir string) {
 		if err := json.Unmarshal(data, &b.set); err != nil {
 			slog.Warn("puente con Claude: bridge.json no se pudo interpretar", "err", err)
 		}
-	} else if errors.Is(err, os.ErrNotExist) {
-		// Primera vez: encendido de entrada. No expone ninguna terminal hasta que
-		// el usuario comparta una, y desde el panel se puede apagar para siempre.
-		b.set.Enabled = true
-	} else {
+	} else if !errors.Is(err, os.ErrNotExist) {
 		slog.Warn("puente con Claude: no se pudo leer bridge.json", "err", err)
 	}
 	a.bridge = b

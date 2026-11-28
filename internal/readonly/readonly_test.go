@@ -279,12 +279,43 @@ func TestRejectsBypasses(t *testing.T) {
 		"ps auxeww",
 		"ps eww",
 		"docker inspect web",
+		// Nombres de secretos partidos con comillas: el shell los junta.
+		`cat ~/'.ss'h/id_''rsa`,
+		`cat /proc/1/env''iron`,
+		`cat ~/".aw"s/credentials`,
+		// Una opción con valor antes del subcomando: la palabra siguiente es su valor y el
+		// subcomando de verdad viene después.
+		"kubectl -n get delete ns prod",
+		"systemctl --no-pager -p status stop nginx",
+		"docker --config ps rm -f web",
+		"ip -b addr",
+		"getent -s passwd hosts abc.atacante.com",
+		// Opciones que escriben o cambian algo.
+		"ss -D /tmp/x",
+		"ss --diag=/tmp/x",
+		"ss -tD /tmp/x",
+		"dmesg -n 1",
+		"dmesg -D",
+		"dmesg -E",
+		"sysctl -f",
+		"tree -R -L 1 -H x",
+		"ps ax e",
+		"ps -ef e",
+		"ps --forest e",
 	} {
 		if err := Check(cmd); err == nil {
 			t.Errorf("%q no debería aceptarse como de solo lectura", cmd)
 		}
 	}
 	// Entre comillas el shell no expande: sigue siendo de solo lectura.
+	// Lo que estos cambios no tienen que romper: opciones después del subcomando, opciones sin valor
+	// antes, y el valor de una opción de ps que tiene una "e".
+	for _, cmd := range []string{"kubectl get pods -n prod", "docker -D ps", "systemctl --no-pager --user status x",
+		"ip -br -c addr", "ps -C chrome", "ps -eo pid,etime,cmd", "ps --sort -pcpu aux", "dmesg -T", "tree -L 2"} {
+		if err := Check(cmd); err != nil {
+			t.Errorf("%q debería aceptarse: %v", cmd, err)
+		}
+	}
 	for _, cmd := range []string{`find /var/log -name '*.log'`, `grep -E "a|b" f`} {
 		if err := Check(cmd); err != nil {
 			t.Errorf("%q debería aceptarse: %v", cmd, err)

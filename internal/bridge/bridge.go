@@ -355,10 +355,12 @@ var toolDefs = []obj{
 	{
 		"name": "run_readonly_command",
 		"description": "Run a command in a shared terminal WITHOUT asking the user, but only if osat can verify it is read-only (it inspects state and never changes it): ls, cat, head, tail (no -f), grep, find (no -exec/-delete), ps, df, free, uname, ip addr, ss, " +
-			"docker ps/logs/inspect, kubectl get/describe, `git --no-pager log|status|diff`, `systemctl --no-pager status`, `journalctl --no-pager`, and pipes between such commands. " +
+			"docker ps/logs, kubectl get/describe, `git --no-pager log|status|diff`, `systemctl --no-pager status`, `journalctl --no-pager`, and pipes between such commands. " +
+			"Put options after the subcommand (`kubectl get pods -n prod`, not `kubectl -n prod get pods`). " +
 			"Refused: ; & && || redirects (> <), $ or backticks, sudo, commands given by path, and anything that may expose secrets (keys, passwords, tokens, .env). " +
 			"If this refuses, do NOT try to work around it: explain to the user what you want to run and use run_command, which asks for approval. " +
-			"Returns everything printed since the command (the command line, its output and the next prompt). The terminal must be at a shell prompt.",
+			"Returns everything printed since the command (the command line, its output and the next prompt). The terminal must be at the prompt of a POSIX shell (bash, zsh, sh...): " +
+			"in PowerShell or cmd it is refused. Anything typed but not run on the prompt line is erased first.",
 		"inputSchema": obj{
 			"type":     "object",
 			"required": []string{"id", "command"},

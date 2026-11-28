@@ -41,7 +41,12 @@ func Check(command string) error {
 			return err
 		}
 	}
+	// Se busca en el texto tal cual y en las palabras ya sin comillas: `~/'.ss'h/id_''rsa` es
+	// ~/.ssh/id_rsa para el shell.
 	lower := strings.ToLower(command)
+	for _, words := range segments {
+		lower += "\n" + strings.ToLower(strings.Join(words, " "))
+	}
 	for _, s := range sensitive {
 		if strings.Contains(lower, s) {
 			return fmt.Errorf("it mentions %q, which may expose secrets", s)
@@ -203,21 +208,42 @@ func denyShort(letters string) rule {
 	}
 }
 
-// firstOneOf exige que el primer argumento que no es opción sea uno de allowed.
-func firstOneOf(allowed ...string) rule {
-	return func(args []string) error {
-		for _, a := range args {
-			if flagArg(a) {
-				continue
-			}
-			for _, ok := range allowed {
-				if a == ok {
-					return nil
-				}
-			}
-			return fmt.Errorf("%q is not a read-only subcommand", a)
+// subcommandOf devuelve el subcomando: el primer argumento que no es opción ("" si no hay). Antes de
+// él solo acepta las opciones de pre, que no llevan valor: con cualquier otra no se sabe si la palabra
+// siguiente es su valor o el subcomando (en `kubectl -n get delete ns x`, "get" es el valor de -n y
+// el subcomando es delete).
+func subcommandOf(args, pre []string) (string, error) {
+	for _, a := range args {
+		if !flagArg(a) {
+			return a, nil
 		}
-		return errors.New("it needs a read-only subcommand")
+		ok := false
+		for _, p := range pre {
+			ok = ok || a == p
+		}
+		if !ok {
+			return "", fmt.Errorf("the option %s goes before the subcommand: put options after it", a)
+		}
+	}
+	return "", nil
+}
+
+// firstOneOf exige que el subcomando (ver subcommandOf) sea uno de allowed.
+func firstOneOf(pre []string, allowed ...string) rule {
+	return func(args []string) error {
+		sub, err := subcommandOf(args, pre)
+		if err != nil {
+			return err
+		}
+		if sub == "" {
+			return errors.New("it needs a read-only subcommand")
+		}
+		for _, ok := range allowed {
+			if sub == ok {
+				return nil
+			}
+		}
+		return fmt.Errorf("%q is not a read-only subcommand", sub)
 	}
 }
 
@@ -268,23 +294,19 @@ func maxPositional(n int) rule {
 
 // subcommandAndNo exige un subcomando de solo lectura (el primero que no es
 // opción) y veda opciones que cambian de comportamiento.
-func subcommand(allowed []string, forbidden ...string) rule {
-	return all(firstOneOf(allowed...), deny(forbidden...))
+func subcommand(pre, allowed []string, forbidden ...string) rule {
+	return all(firstOneOf(pre, allowed...), deny(forbidden...))
 }
 
 // withSub agrega una regla extra para cuando el subcomando es sub.
-func withSub(allowed []string, extra map[string]rule, forbidden ...string) rule {
+func withSub(pre, allowed []string, extra map[string]rule, forbidden ...string) rule {
 	return func(args []string) error {
-		if err := subcommand(allowed, forbidden...)(args); err != nil {
+		if err := subcommand(pre, allowed, forbidden...)(args); err != nil {
 			return err
 		}
-		for _, a := range args {
-			if !flagArg(a) {
-				if r, ok := extra[a]; ok {
-					return r(args)
-				}
-				break
-			}
+		sub, _ := subcommandOf(args, pre)
+		if r, ok := extra[sub]; ok {
+			return r(args)
 		}
 		return nil
 	}
@@ -296,7 +318,7 @@ var noFollow = all(deny("--follow", "--retry"), denyShort("fF"))
 var rules = map[string]rule{
 	// Dónde estoy / qué hay
 	"ls": nil, "dir": nil, "pwd": nil, "stat": nil, "readlink": nil, "realpath": nil,
-	"tree":     all(deny("-o"), denyShort("o")), // tree -o archivo escribe
+	"tree":     all(deny("-o", "-R"), denyShort("oR")), // tree -o archivo escribe; -R escribe 00Tree.html en cada carpeta
 	"basename": nil, "dirname": nil, "lsattr": nil, "getfacl": nil, "namei": nil,
 	"file":  deny("-C", "--compile"),
 	"find":  deny("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"),
@@ -305,7 +327,7 @@ var rules = map[string]rule{
 	// Quién y qué máquina
 	"whoami": nil, "id": nil, "groups": nil, "who": nil, "w": nil, "users": nil, "last": nil,
 	"uname": nil, "uptime": nil, "nproc": nil, "arch": nil, "lsb_release": nil,
-	"getent": firstOneOf("passwd", "group", "services", "protocols"), // hosts/ahosts consultan al DNS
+	"getent": firstOneOf(nil, "passwd", "group", "services", "protocols"), // hosts/ahosts consultan al DNS
 	"hostname": only("-f", "-i", "-I", "-s", "-d", "-A", "-a", "-y", "--fqdn", "--ip-address", "--all-ip-addresses",
 		"--short", "--domain", "--all-fqdns", "--alias", "--yp", "--nis"),
 	"date": all(deny("-s", "--set"), denyShort("s")),
@@ -313,9 +335,11 @@ var rules = map[string]rule{
 	// Recursos
 	"df": nil, "du": nil, "free": nil, "lsblk": nil, "lscpu": nil, "lspci": nil, "lsusb": nil, "lsmod": nil,
 	"lsof": nil, "lsns": nil, "findmnt": nil, "pgrep": nil, "pidof": nil, "mount": only(),
-	"ps":      psRule,
-	"dmesg":   all(deny("-c", "-C", "--clear", "--read-clear", "-w", "--follow", "--follow-new"), denyShort("cCw")),
-	"sysctl":  all(deny("-w", "--write", "-p", "--load", "--system"), denyShort("wp"), noAssign),
+	"ps": psRule,
+	// -n, -D y -E cambian el nivel de mensajes de la consola.
+	"dmesg": all(deny("-c", "-C", "--clear", "--read-clear", "-w", "--follow", "--follow-new",
+		"-n", "--console-level", "-D", "--console-off", "-E", "--console-on"), denyShort("cCwnDE")),
+	"sysctl":  all(deny("-w", "--write", "-p", "-f", "--load", "--system"), denyShort("wpf"), noAssign), // -f es -p
 	"crontab": only("-l"),
 	"ufw":     only("status", "verbose", "numbered"),
 
@@ -331,33 +355,56 @@ var rules = map[string]rule{
 	"md5sum": nil, "sha1sum": nil, "sha256sum": nil, "sha512sum": nil, "cksum": nil,
 
 	// Red
-	"ss": all(deny("-K", "--kill"), denyShort("K")),
+	"ss": all(deny("-K", "--kill", "-D", "--diag"), denyShort("KD")), // -D archivo escribe
 	// Sin dig, host ni nslookup: una consulta DNS saca datos por el nombre (<datos>.atacante.com).
 	"netstat": nil,
-	"ip": all(firstOneOf("a", "addr", "address", "l", "link", "r", "route", "n", "neigh", "neighbor", "neighbour", "rule", "maddr"),
+	// Antes del objeto, solo opciones sin valor (-b archivo correría los comandos del archivo).
+	"ip": all(firstOneOf([]string{"-br", "-brief", "-s", "-stats", "-statistics", "-d", "-details", "-c", "-color",
+		"-j", "-json", "-p", "-pretty", "-o", "-oneline", "-h", "-human", "-human-readable", "-iec", "-N", "-Numeric"},
+		"a", "addr", "address", "l", "link", "r", "route", "n", "neigh", "neighbor", "neighbour", "rule", "maddr"),
 		denyVerbs("add", "del", "delete", "set", "change", "replace", "flush", "append", "up", "down", "save", "restore", "exec", "netns")),
 
 	// Servicios y contenedores
 	// --no-pager: sin él systemctl/journalctl abren un paginador que se queda con la terminal.
-	"systemctl": all(needFlag("--no-pager"), firstOneOf("status", "is-active", "is-enabled", "is-failed", "list-units",
+	"systemctl": all(needFlag("--no-pager"), firstOneOf([]string{"--no-pager", "--all", "-a", "--full", "-l", "--failed",
+		"--user", "--system", "--no-legend", "--plain", "--quiet", "-q"}, "status", "is-active", "is-enabled", "is-failed", "list-units",
 		"list-unit-files", "list-timers", "list-sockets", "list-dependencies", "list-jobs", "show", "cat")),
 	"journalctl": all(needFlag("--no-pager"), deny("--vacuum-size", "--vacuum-time", "--vacuum-files", "--rotate",
 		"--flush", "--sync", "--setup-keys", "--cursor-file", "--follow", "--relinquish-var", "--smart-relinquish-var",
 		"--update-catalog"), denyShort("f")),
-	"docker": withSub([]string{"ps", "images", "logs", "version", "info", "stats", "top", "port", "diff", "history"},
+	"docker": withSub([]string{"-D", "--debug"}, []string{"ps", "images", "logs", "version", "info", "stats", "top", "port", "diff", "history"},
 		map[string]rule{"logs": noFollow, "stats": needFlag("--no-stream")}),
-	"kubectl": withSub([]string{"get", "describe", "logs", "top", "version", "api-resources", "cluster-info", "explain"},
+	"kubectl": withSub(nil, []string{"get", "describe", "logs", "top", "version", "api-resources", "cluster-info", "explain"},
 		map[string]rule{"logs": noFollow}, "--raw"),
 	"git": gitRule,
 }
 
 // psRule veda el modificador "e" de la sintaxis BSD (`ps auxeww`), que agrega el entorno de cada
 // proceso (tokens, contraseñas) a la salida. `ps -e` y `ps -ef` no lo hacen y siguen valiendo.
+// Las opciones BSD pueden ir en cualquier argumento (`ps ax e`): se revisan todos, salvo el valor
+// de una opción que lo lleva (`ps -C chrome`, `ps -o pid,etime`).
 func psRule(args []string) error {
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") && strings.Contains(args[0], "e") {
-		return fmt.Errorf("the modifier e in %q prints the environment of each process", args[0])
+	for i, a := range args {
+		if strings.HasPrefix(a, "-") || !strings.Contains(a, "e") {
+			continue
+		}
+		if i > 0 && psTakesValue(args[i-1]) {
+			continue
+		}
+		return fmt.Errorf("the modifier e in %q prints the environment of each process", a)
 	}
 	return nil
+}
+
+// psTakesValue dice si la opción de ps a lleva el valor en el argumento siguiente.
+func psTakesValue(a string) bool {
+	switch a {
+	case "--pid", "--ppid", "--sid", "--tty", "--user", "--User", "--group", "--Group", "--sort", "--format",
+		"--cols", "--columns", "--rows", "--lines", "--width", "--quick-pid":
+		return true
+	}
+	// Un grupo de opciones cortas (-eo) lleva valor si termina en una que lo lleva.
+	return len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.ContainsRune("CGgkOopqstUu", rune(a[len(a)-1]))
 }
 
 // noAssign veda argumentos tipo nombre=valor (en sysctl cambian el valor).

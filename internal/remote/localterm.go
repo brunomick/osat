@@ -43,7 +43,7 @@ func (m *Manager) OpenLocalTerminal(shellID, dir string, cols, rows int) (Sessio
 	if rows <= 0 {
 		rows = 32
 	}
-	s := &Session{ID: uuid.NewString(), Kind: KindTerminal, ConnID: LocalConnID, name: sh.Name, local: p, stdin: p,
+	s := &Session{ID: uuid.NewString(), Kind: KindTerminal, ConnID: LocalConnID, name: sh.Name, local: p, shell: sh.ID, stdin: p,
 		ready: make(chan struct{}), screen: vt.New(cols, rows), title: sh.Name}
 	m.register(s)
 
