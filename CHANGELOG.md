@@ -4,7 +4,7 @@ Todos los cambios importantes de osat se anotan acá.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
-## [Sin publicar]
+## [1.3.1] - 2026-11-29
 
 ### Agregado
 

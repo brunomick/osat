@@ -102,6 +102,11 @@
   </keywords>
 
   <releases>
+    <release version="1.3.1" date="2026-11-29">
+      <description>
+        <p>First version on Flathub. The terminal of this computer and the ProxyCommand open on your system, and your connections are the same as with the .deb or .rpm.</p>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-11-29">
       <description>
         <p>.deb and .rpm packages for Linux, OpenSSH known_hosts, proxy and ProxyCommand, SSH key generation, file permissions and image preview in the file browser, and signed updates.</p>
