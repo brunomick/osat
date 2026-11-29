@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OSAT
+Comment=SSH, SFTP and remote desktop client
+Comment[es]=Cliente SSH, SFTP y escritorio remoto
+Exec=osat
+Icon=io.github.brunomick.osat
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=ssh;sftp;rdp;vnc;terminal;
+StartupWMClass=osat

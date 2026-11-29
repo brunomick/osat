@@ -1,0 +1,68 @@
+# osat como Flatpak (Flathub). Compila osat sin red: los módulos de Go y los paquetes de npm vienen de
+# go-sources.json y npm-sources.json (los genera `go run ./build/flatpak/fuentes`). Ver build/flatpak/README.md.
+#
+# La fuente de osat es la carpeta del repo (para compilarlo a mano); el workflow de release la reemplaza por
+# el tag de la versión en el manifiesto que manda a Flathub.
+id: io.github.brunomick.osat
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.golang
+  - org.freedesktop.Sdk.Extension.node22
+command: osat
+
+# Acceso completo: osat abre la terminal de este equipo y el ProxyCommand en el sistema (flatpak-spawn
+# --host, con org.freedesktop.Flatpak), lee las shells de /etc/shells (host-etc), usa ~/.ssh, el agente SSH
+# y ~/.config/osat (las mismas conexiones que con el .deb), y muestra los archivos de esta PC.
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=host
+  - --filesystem=host-etc
+  - --socket=ssh-auth
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.freedesktop.Flatpak
+
+build-options:
+  append-path: /usr/lib/sdk/golang/bin:/usr/lib/sdk/node22/bin
+  env:
+    GOFLAGS: -mod=vendor
+    GOTOOLCHAIN: local
+    CGO_ENABLED: '1'
+
+modules:
+  - name: osat
+    buildsystem: simple
+    build-commands:
+      # npm: los .tgz de npm-sources.json van a una caché propia y se instalan sin red.
+      - npm_config_cache="$PWD/.npm" npm cache add ./npm-cache/*.tgz
+      - cd frontend && npm_config_cache="$PWD/../.npm" npm ci --offline --no-audit --no-fund
+      - cd frontend && npm_config_cache="$PWD/../.npm" npm run build
+      # Los mismos tags que `wails build` (desktop, production) y WebKitGTK 4.1.
+      - GOCACHE="$PWD/.gocache" go build -tags desktop,production,webkit2_41 -trimpath -ldflags "-s -w" -o /app/bin/osat .
+      - install -Dm644 build/flatpak/io.github.brunomick.osat.desktop /app/share/applications/io.github.brunomick.osat.desktop
+      - install -Dm644 build/flatpak/io.github.brunomick.osat.metainfo.xml /app/share/metainfo/io.github.brunomick.osat.metainfo.xml
+      - install -Dm644 build/flatpak/icons/256.png /app/share/icons/hicolor/256x256/apps/io.github.brunomick.osat.png
+      - install -Dm644 build/flatpak/icons/512.png /app/share/icons/hicolor/512x512/apps/io.github.brunomick.osat.png
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - .superpowers
+          - .flatpak-builder
+          - vendor
+          - frontend/node_modules
+          - frontend/dist
+          - build/bin
+          - android
+          - osat.exe
+      - type: file
+        path: modules.txt
+        dest: vendor
+      - go-sources.json
+      - npm-sources.json
