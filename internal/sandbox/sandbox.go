@@ -4,6 +4,7 @@
 package sandbox
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"slices"
@@ -19,6 +20,23 @@ const hostRoot = "/run/host"
 func Flatpak() bool {
 	_, err := os.Stat(flatpakInfo)
 	return err == nil
+}
+
+// ConfigDir es la carpeta de configuración del usuario (la de os.UserConfigDir). En Flatpak,
+// XDG_CONFIG_HOME apunta a ~/.var/app/<id>/config; osat usa la del sistema (con el permiso
+// --filesystem=host), así tiene las mismas conexiones que instalado con el .deb o el .rpm.
+func ConfigDir() (string, error) {
+	if !Flatpak() {
+		return os.UserConfigDir()
+	}
+	if d := os.Getenv("HOST_XDG_CONFIG_HOME"); d != "" {
+		return d, nil
+	}
+	home := os.Getenv("HOME")
+	if home == "" {
+		return "", errors.New("$HOME no está definida")
+	}
+	return home + "/.config", nil
 }
 
 // HostPath da la ruta con la que se ve, desde acá, un archivo del sistema: en Flatpak, /etc/shells del

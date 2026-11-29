@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"osat/internal/i18n"
+	"osat/internal/sandbox"
 )
 
 // ErrNotWritable: el programa está en una carpeta del sistema (por ejemplo /opt) y hay que actualizarlo a mano.
@@ -23,8 +24,8 @@ func Detect() (Kind, error) {
 	if err != nil {
 		return "", err
 	}
-	if systemPackage(exe) {
-		return "", ErrSystemPackage
+	if err := packaged(exe, sandbox.Flatpak()); err != nil {
+		return "", err
 	}
 	if !writableDir(filepath.Dir(exe)) {
 		return "", ErrNotWritable

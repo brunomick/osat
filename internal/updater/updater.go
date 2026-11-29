@@ -251,10 +251,25 @@ const (
 // gestor de paquetes desde el repositorio de osat, no osat.
 var ErrSystemPackage = i18n.Err("update.systemPackage")
 
+// ErrFlatpak: osat se instaló desde Flathub: lo actualiza la tienda de software (o flatpak update), no osat.
+var ErrFlatpak = i18n.Err("update.flatpak")
+
 // systemPackage dice si el programa está donde lo deja un paquete del sistema (/usr/bin): ahí manda el
 // gestor de paquetes, aunque se pueda escribir (corriendo como root). /usr/local es de quien instala a mano.
 func systemPackage(exe string) bool {
 	return strings.HasPrefix(exe, "/usr/") && !strings.HasPrefix(exe, "/usr/local/")
+}
+
+// packaged dice quién actualiza este osat de Linux: Flathub (ErrFlatpak), el gestor de paquetes
+// (ErrSystemPackage) o, si devuelve nil, osat mismo.
+func packaged(exe string, flatpak bool) error {
+	switch {
+	case flatpak:
+		return ErrFlatpak
+	case systemPackage(exe):
+		return ErrSystemPackage
+	}
+	return nil
 }
 
 // suffix es el final del nombre del archivo de cada forma de instalar (ver .github/workflows/release.yml).

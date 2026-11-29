@@ -351,3 +351,21 @@ func TestSystemPackage(t *testing.T) {
 		}
 	}
 }
+
+// En Flatpak lo actualiza Flathub; con el .deb o el .rpm, el gestor de paquetes; si no, osat mismo.
+func TestPackaged(t *testing.T) {
+	cases := []struct {
+		exe     string
+		flatpak bool
+		want    error
+	}{
+		{"/app/bin/osat", true, ErrFlatpak},
+		{"/usr/bin/osat", false, ErrSystemPackage},
+		{"/home/ana/.local/bin/osat", false, nil},
+	}
+	for _, c := range cases {
+		if got := packaged(c.exe, c.flatpak); got != c.want {
+			t.Errorf("packaged(%q, %v) = %v, quería %v", c.exe, c.flatpak, got, c.want)
+		}
+	}
+}

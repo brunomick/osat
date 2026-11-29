@@ -13,16 +13,27 @@ import (
 	"github.com/creack/pty"
 
 	"osat/internal/i18n"
+	"osat/internal/sandbox"
 )
 
 // detect ofrece primero la shell del usuario ($SHELL) y después las conocidas
 // de /etc/shells (bash, zsh, fish, sh) que estén instaladas, sin repetir.
 func detect() []Shell {
+	return detectFrom(sandbox.HostPath("/etc/shells"), sandbox.Flatpak())
+}
+
+// detectFrom lee las shells de shellsFile. host: son las del sistema y se abren afuera del sandbox de
+// Flatpak, donde no se ven sus programas; se ofrecen sin comprobar que estén instaladas.
+func detectFrom(shellsFile string, host bool) []Shell {
+	installed := executable
+	if host {
+		installed = func(string) bool { return true }
+	}
 	var out []Shell
 	seen := map[string]bool{}
 	add := func(p string) {
 		name := filepath.Base(p)
-		if !filepath.IsAbs(p) || seen[name] || !executable(p) {
+		if !filepath.IsAbs(p) || seen[name] || !installed(p) {
 			return
 		}
 		seen[name] = true
@@ -31,7 +42,7 @@ func detect() []Shell {
 	}
 	add(os.Getenv("SHELL"))
 	known := map[string]bool{"bash": true, "zsh": true, "fish": true, "sh": true}
-	if b, err := os.ReadFile("/etc/shells"); err == nil {
+	if b, err := os.ReadFile(shellsFile); err == nil {
 		for _, line := range strings.Split(string(b), "\n") {
 			if p := strings.TrimSpace(line); known[filepath.Base(p)] {
 				add(p)
@@ -60,7 +71,11 @@ func start(sh Shell, dir string, cols, rows int) (Proc, error) {
 	cmd.Dir = dir
 	// PWD: exec solo lo agrega si no se le pasa Env.
 	cmd.Env = append(append(os.Environ(), "TERM=xterm-256color", "PWD="+dir), sh.env...)
-	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	// En Flatpak la shell corre en el sistema (flatpak-spawn --host) y la pty no es la terminal de control
+	// de este lado: así la toma la shell de allá, y andan Ctrl+C, Ctrl+Z, sudo y el cambio de tamaño.
+	cmd = sandbox.Host(cmd)
+	attrs := &syscall.SysProcAttr{Setsid: true, Setctty: !sandbox.Flatpak()}
+	f, err := pty.StartWithAttrs(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}, attrs)
 	if err != nil {
 		return nil, i18n.Err("remote.couldnTOpenSV", sh.Name, err)
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"osat/internal/i18n"
+	"osat/internal/sandbox"
 	"osat/internal/store"
 )
 
@@ -24,7 +25,7 @@ import (
 // Windows, ~/Library/Application Support/MongoDB Compass en macOS y
 // ~/.config/MongoDB Compass en Linux. Variable para los tests.
 var compassDataDir = func() string {
-	d, err := os.UserConfigDir()
+	d, err := sandbox.ConfigDir()
 	if err != nil {
 		return ""
 	}

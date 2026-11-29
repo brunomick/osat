@@ -53,6 +53,31 @@ func TestHostInside(t *testing.T) {
 	}
 }
 
+// En Flatpak, XDG_CONFIG_HOME apunta a ~/.var/app/...: osat sigue usando la del sistema, para tener las
+// mismas conexiones que con el .deb.
+func TestConfigDirFlatpak(t *testing.T) {
+	inFlatpak(t)
+	t.Setenv("HOME", "/home/ana")
+	t.Setenv("XDG_CONFIG_HOME", "/home/ana/.var/app/io.github.brunomick.osat/config")
+	t.Setenv("HOST_XDG_CONFIG_HOME", "")
+	if got, err := ConfigDir(); err != nil || got != "/home/ana/.config" {
+		t.Fatalf("ConfigDir() = %q, %v", got, err)
+	}
+	// Si el sistema tiene su propia XDG_CONFIG_HOME, Flatpak la pasa como HOST_XDG_CONFIG_HOME.
+	t.Setenv("HOST_XDG_CONFIG_HOME", "/datos/config")
+	if got, err := ConfigDir(); err != nil || got != "/datos/config" {
+		t.Fatalf("con HOST_XDG_CONFIG_HOME: %q, %v", got, err)
+	}
+}
+
+func TestConfigDirOutside(t *testing.T) {
+	outsideFlatpak(t)
+	want, _ := os.UserConfigDir()
+	if got, err := ConfigDir(); err != nil || got != want {
+		t.Fatalf("ConfigDir() = %q, %v; quería %q", got, err, want)
+	}
+}
+
 func TestHostPath(t *testing.T) {
 	outsideFlatpak(t)
 	if got := HostPath("/etc/shells"); got != "/etc/shells" {
