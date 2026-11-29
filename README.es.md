@@ -50,7 +50,7 @@ Bajá el archivo de tu sistema de la **[última versión](https://github.com/bru
 |---|---|---|
 | **Windows** 10 y 11 | `…-windows-x64-setup.exe` | Ejecutá el instalador. Si Windows dice que la app no es conocida: *Más información → Ejecutar de todas formas*. También hay un `…-portable.zip` que anda sin instalar. |
 | **Linux** (Ubuntu 22.04+, Debian 12+) | `…-linux-x64.tar.gz` | `sudo apt install libwebkit2gtk-4.1-0` y después `tar xzf osat-*.tar.gz && sh osat-linux/instalar.sh`. osat no necesita `sudo` y aparece en el menú de aplicaciones. |
-| **macOS** (Apple silicon e Intel) | `…-macos-universal.zip` | Descomprimilo y mové osat a *Aplicaciones*. La app no está firmada: la primera vez, clic derecho → *Abrir*. |
+| **macOS** (Apple silicon e Intel) | `…-macos-universal.zip` | Descomprimilo y mové osat a *Aplicaciones*. La app no está firmada: la primera vez macOS la bloquea; intentá abrirla, cerrá el aviso y andá a *Ajustes del Sistema → Privacidad y seguridad → Abrir de todos modos*. |
 
 - **Android (beta)**: terminal SSH y SFTP. Por ahora se compila desde el código: ver [android/README.md](android/README.md).
 

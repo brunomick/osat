@@ -50,7 +50,7 @@ Download the file for your system from the **[latest release](https://github.com
 |---|---|---|
 | **Windows** 10 and 11 | `…-windows-x64-setup.exe` | Run the installer. If Windows says the app is unrecognized: *More info → Run anyway*. There's also a `…-portable.zip` that runs without installing. |
 | **Linux** (Ubuntu 22.04+, Debian 12+) | `…-linux-x64.tar.gz` | `sudo apt install libwebkit2gtk-4.1-0`, then `tar xzf osat-*.tar.gz && sh osat-linux/instalar.sh`. No `sudo` needed for osat itself; it shows up in your applications menu. |
-| **macOS** (Apple silicon and Intel) | `…-macos-universal.zip` | Unzip and move osat to *Applications*. The app isn't signed: the first time, right-click it → *Open*. |
+| **macOS** (Apple silicon and Intel) | `…-macos-universal.zip` | Unzip and move osat to *Applications*. The app isn't signed: the first time macOS blocks it; try to open it, close the warning and go to *System Settings → Privacy & Security → Open Anyway*. |
 
 - **Android (beta)**: SSH terminal and SFTP. For now you build it from source: see [android/README.md](android/README.md).
 
