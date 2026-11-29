@@ -871,6 +871,8 @@ export const api = {
   pickDownloadDir: (): Promise<string> => app().PickDownloadDir(),
   pickLogDir: (): Promise<string> => app().PickLogDir(),
   answerAuthPrompt: (id: string, answers: string[] | null): Promise<void> => app().AnswerAuthPrompt(id, answers),
+  /** Crea una clave ed25519 en ~/.ssh (nunca pisa una que exista). */
+  generateSSHKey: (name: string, passphrase: string): Promise<{ path: string; publicKey: string }> => app().GenerateSSHKey(name, passphrase),
   answerAgentConfirm: (id: string, decision: 'once' | 'session' | 'deny'): Promise<void> => app().AnswerAgentConfirm(id, decision),
   rdpOpen: (r: { connectionId: string; secret: string; jumpSecrets?: Record<string, { secret: string; save: boolean }> }): Promise<RdpSession> =>
     app().RdpOpen(r),

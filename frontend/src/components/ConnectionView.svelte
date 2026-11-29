@@ -1,8 +1,8 @@
 <script lang="ts">
   import { t, tr } from '../lib/i18n'
   import { onMount } from 'svelte'
-  import { api, errorText, type AuthType, type Connection, type DefaultCreds, type Protocol } from '../lib/api'
-  import { confirmDialog } from '../lib/dialog'
+  import { api, clipboardSet, errorText, type AuthType, type Connection, type DefaultCreds, type Protocol } from '../lib/api'
+  import { confirmDialog, questionsDialog } from '../lib/dialog'
   import { closeTab, connections, groupPaths, openAppTab, patchTab, reloadConnections, toast, type Tab } from '../lib/stores'
   import { canBeJump, defaultPort, formFields } from '../lib/protocol'
 
@@ -86,7 +86,42 @@
   async function pickKey() {
     try {
       const p = await api.pickKeyFile(keyPath)
-      if (p) keyPath = p
+      if (p) (keyPath = p), (publicKey = '')
+    } catch (e) {
+      toast(errorText(e), 'error')
+    }
+  }
+
+  /** La clave pública de la que se acaba de generar, para llevarla al servidor. */
+  let publicKey = ''
+
+  /** Genera una clave ed25519 en ~/.ssh y la deja elegida (con su passphrase, si se puso una). */
+  async function generateKey() {
+    const slug = (name || host).toLowerCase().replace(/[^a-z0-9._-]+/g, '_').replace(/^[._]+|_+$/g, '')
+    const ans = await questionsDialog({
+      title: tr('form.keyGenTitle'),
+      message: tr('form.keyGenMsg'),
+      questions: [
+        { text: tr('form.keyGenName'), echo: true, value: 'id_ed25519' + (slug ? '_' + slug : '_osat') },
+        { text: tr('form.keyGenPassphrase'), echo: false },
+      ],
+    })
+    if (!ans) return
+    try {
+      const k = await api.generateSSHKey(ans[0], ans[1])
+      keyPath = k.path
+      publicKey = k.publicKey
+      if (ans[1]) (secret = ans[1]), (saveSecret = true)
+      toast(tr('form.keyGenDone'), 'success')
+    } catch (e) {
+      toast(errorText(e), 'error')
+    }
+  }
+
+  async function copyPublicKey() {
+    try {
+      await clipboardSet(publicKey)
+      toast(tr('form.publicKeyCopied'), 'success')
     } catch (e) {
       toast(errorText(e), 'error')
     }
@@ -281,8 +316,19 @@
         <div class="row">
           <input class="mono" bind:value={keyPath} placeholder="~/.ssh/id_ed25519" required />
           <button type="button" on:click={pickKey}>{$t('form.browse')}</button>
+          <button type="button" on:click={generateKey}>{$t('form.keyGen')}</button>
         </div>
       </label>
+      {#if publicKey}
+        <div class="field">
+          <span class="lbl">{$t('form.publicKey')}</span>
+          <div class="row">
+            <input class="mono" value={publicKey} readonly />
+            <button type="button" on:click={copyPublicKey}>{$t('form.copy')}</button>
+          </div>
+          <span class="muted small">{$t('form.publicKeyHelp')}</span>
+        </div>
+      {/if}
     {/if}
 
     {#if ownAuth && authType !== 'agent'}
