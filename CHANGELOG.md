@@ -4,6 +4,12 @@ Todos los cambios importantes de osat se anotan acá.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [Sin publicar]
+
+### Agregado
+
+- **Paquetes .deb y .rpm para Linux**: en Ubuntu, Debian, Mint, Fedora, openSUSE y derivados, osat se instala con el paquete de tu sistema, o con un solo comando en cualquier distribución: `curl -fsSL https://brunomick.github.io/osat/install.sh | sh`. El paquete trae todo lo que necesita, WebKitGTK incluido, y agrega el repositorio de osat: las versiones nuevas llegan con las actualizaciones del sistema, y osat ya no ofrece bajarlas. El `.tar.gz` sigue para las demás distribuciones.
+
 ## [1.3.0-beta.1] - 2026-11-29
 
 Versión beta: trae cambios que todavía se están probando.

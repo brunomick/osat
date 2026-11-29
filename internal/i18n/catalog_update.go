@@ -15,6 +15,14 @@ func init() {
 			es: "osat no puede reemplazarse a sí mismo en la carpeta donde está instalado: bajá la versión nueva de la página de descargas.",
 			en: "osat can't replace itself in the folder where it's installed: download the new version from the downloads page.",
 		},
+		"update.systemPackage": {
+			es: "osat se instaló con un paquete del sistema: la versión nueva llega con las actualizaciones del sistema (o con sudo apt upgrade, sudo dnf upgrade o sudo zypper update).",
+			en: "osat was installed with a system package: the new version comes with your system updates (or with sudo apt upgrade, sudo dnf upgrade or sudo zypper update).",
+		},
+		"update.systemPackageBeta": {
+			es: "Las betas no llegan por las actualizaciones del sistema: bajá el .deb o el .rpm de la página de descargas.",
+			en: "Betas don't come with your system updates: download the .deb or .rpm from the downloads page.",
+		},
 		"update.unsigned": {
 			es: "la versión %s no trae la firma de osat (%s), así que no se instala: bajala de la página de descargas.",
 			en: "version %s doesn't come with osat's signature (%s), so it won't be installed: download it from the downloads page.",

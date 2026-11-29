@@ -4,6 +4,12 @@ The important changes in osat, in English. Versions before 0.4.0 are only in the
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **.deb and .rpm packages for Linux**: on Ubuntu, Debian, Mint, Fedora, openSUSE and derivatives, osat installs with your system's package, or with a single command on any distribution: `curl -fsSL https://brunomick.github.io/osat/install.sh | sh`. The package brings everything it needs, WebKitGTK included, and adds osat's repository: new versions come with your system updates, and osat no longer offers to download them. The `.tar.gz` stays for other distributions.
+
 ## [1.3.0-beta.1] - 2026-11-29
 
 Beta version: it brings changes that are still being tested.

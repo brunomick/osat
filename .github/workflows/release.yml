@@ -4,6 +4,8 @@
 # Antes corre CI (ci.yml): si alguna prueba falla, no se compila ni se publica nada.
 # Cada Release lleva SHA256SUMS y su firma (SHA256SUMS.sig), que el actualizador comprueba antes de
 # instalar (internal/updater/verify.go). La clave privada está en el secreto OSAT_SIGNING_KEY.
+# Para Linux también salen un .deb y un .rpm, que instalan el repositorio de osat; la clave de ese
+# repositorio (GPG) está en el secreto OSAT_GPG_KEY (ver build/linux/paquetes.sh y docs/desarrollo.md).
 name: Release
 
 on:
@@ -88,11 +90,72 @@ jobs:
           name: osat-${{ runner.os }}
           path: dist/*
 
-  release:
+  # Los .deb y .rpm (build/linux/paquetes.sh), con el mismo binario del .tar.gz. Van en un job aparte para
+  # que la clave del repositorio de Linux (OSAT_GPG_KEY) no esté donde corre npm. Antes de publicarlos,
+  # los instala en contenedores limpios: si falta una dependencia o la glibc no alcanza, falla acá.
+  linux-packages:
     needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: osat-Linux
+          path: linux
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: stable
+          check-latest: true
+      - name: Paquetes
+        env:
+          OSAT_GPG_KEY: ${{ secrets.OSAT_GPG_KEY }}
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+          mkdir -p build/bin dist
+          tar xzf "linux/osat-$GITHUB_REF_NAME-linux-x64.tar.gz" -C build/bin --strip-components=1 osat-linux/osat
+          sh build/linux/paquetes.sh "${GITHUB_REF_NAME#v}"
+          mv build/bin/*.deb build/bin/*.rpm dist/
+      # ldd avisa si falta una biblioteca o si la glibc es vieja ("version `GLIBC_2.xx' not found").
+      - name: Probar la instalación
+        run: |
+          check='ldd /usr/bin/osat > /tmp/ldd 2>&1; if grep -E "not found" /tmp/ldd; then exit 1; fi
+            test -f /usr/share/applications/osat.desktop && test -f /usr/share/pixmaps/osat.png'
+          for img in ubuntu:22.04 ubuntu:24.04 debian:12; do
+            echo "::group::$img"
+            docker run --rm -v "$PWD/dist:/p:ro" "$img" sh -ec "
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /p/*.deb > /dev/null
+              test -f /etc/apt/sources.list.d/osat.sources && test -f /usr/share/keyrings/osat-archive-keyring.gpg
+              $check"
+            echo "::endgroup::"
+          done
+          echo "::group::fedora"
+          docker run --rm -v "$PWD/dist:/p:ro" fedora:latest sh -ec "
+            dnf install -y -q /p/*.rpm
+            test -f /etc/yum.repos.d/osat.repo
+            rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-osat
+            rpm -K /p/*.rpm | tee /dev/stderr | grep -q 'signatures OK'
+            $check"
+          echo "::endgroup::"
+          echo "::group::opensuse"
+          docker run --rm -v "$PWD/dist:/p:ro" opensuse/tumbleweed sh -ec "
+            zypper --non-interactive --quiet --no-gpg-checks install /p/*.rpm
+            test -f /etc/zypp/repos.d/osat.repo
+            $check"
+          echo "::endgroup::"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: osat-linux-packages
+          path: dist/*
+
+  release:
+    needs: [build, linux-packages]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write # para avisarle al workflow de Pages que arme el repositorio de Linux con la versión nueva
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -124,7 +187,7 @@ jobs:
           ## Descargas
 
           - **Windows**: `…-windows-x64-setup.exe` (instalador) o `…-windows-x64-portable.zip` (sin instalar). Windows puede avisar que la app no es conocida: *Más información → Ejecutar de todas formas*.
-          - **Linux**: `…-linux-x64.tar.gz`. Instalá WebKitGTK 4.1 (`sudo apt install libwebkit2gtk-4.1-0`) y después `tar xzf osat-*.tar.gz && sh osat-linux/instalar.sh`.
+          - **Linux**: en cualquier distribución, `curl -fsSL https://brunomick.github.io/osat/install.sh | sh` elige el paquete de tu sistema y lo instala. A mano: en Ubuntu, Debian, Mint y derivados, `…-linux-x64.deb`: `sudo apt install ./osat-*.deb`. En Fedora y openSUSE, `…-linux-x64.rpm`: `sudo rpm --import https://brunomick.github.io/osat/osat.asc` y después `sudo dnf install ./osat-*.rpm` (o `sudo zypper install ./osat-*.rpm`). Los dos agregan el repositorio de osat: las versiones nuevas llegan con las actualizaciones del sistema. En otras distribuciones, `…-linux-x64.tar.gz`: instalá WebKitGTK 4.1 y después `tar xzf osat-*.tar.gz && sh osat-linux/instalar.sh`.
           - **macOS**: `…-macos-universal.zip`. La app no está firmada: la primera vez macOS la bloquea. Intentá abrirla, cerrá el aviso y andá a *Ajustes del Sistema → Privacidad y seguridad → Abrir de todos modos*.
           EOF
           if [ -n "$(section CHANGELOG.en.md | tr -d '[:space:]')" ]; then
@@ -135,7 +198,7 @@ jobs:
           ## Downloads
 
           - **Windows**: `…-windows-x64-setup.exe` (installer) or `…-windows-x64-portable.zip` (no install). Windows may say the app is unrecognized: *More info → Run anyway*.
-          - **Linux**: `…-linux-x64.tar.gz`. Install WebKitGTK 4.1 (`sudo apt install libwebkit2gtk-4.1-0`) and then `tar xzf osat-*.tar.gz && sh osat-linux/instalar.sh`.
+          - **Linux**: on any distribution, `curl -fsSL https://brunomick.github.io/osat/install.sh | sh` picks your system's package and installs it. By hand: on Ubuntu, Debian, Mint and derivatives, `…-linux-x64.deb`: `sudo apt install ./osat-*.deb`. On Fedora and openSUSE, `…-linux-x64.rpm`: `sudo rpm --import https://brunomick.github.io/osat/osat.asc` and then `sudo dnf install ./osat-*.rpm` (or `sudo zypper install ./osat-*.rpm`). Both add osat's repository: new versions come with your system updates. On other distributions, `…-linux-x64.tar.gz`: install WebKitGTK 4.1 and then `tar xzf osat-*.tar.gz && sh osat-linux/instalar.sh`.
           - **macOS**: `…-macos-universal.zip`. The app isn't signed: the first time macOS blocks it. Try to open it, close the warning and go to *System Settings → Privacy & Security → Open Anyway*.
           EOF
           fi
@@ -154,3 +217,11 @@ jobs:
             exit 1
           fi
           gh release create "$GITHUB_REF_NAME" dist/* --title "osat ${GITHUB_REF_NAME#v}" --notes-file notes.md $pre
+      # El repositorio de Linux (apt y dnf) se arma en el workflow de Pages con las últimas versiones estables.
+      # Lo dispara este paso: una Release creada con el token del workflow no dispara otros workflows, y Pages
+      # tiene que correr desde main (el entorno github-pages no acepta tags).
+      - name: Actualizar el repositorio de Linux
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"

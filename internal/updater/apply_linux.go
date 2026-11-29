@@ -13,15 +13,18 @@ import (
 	"osat/internal/i18n"
 )
 
-// ErrNotWritable: el programa está en una carpeta del sistema (por ejemplo /usr/bin) y hay que actualizarlo a mano.
+// ErrNotWritable: el programa está en una carpeta del sistema (por ejemplo /opt) y hay que actualizarlo a mano.
 var ErrNotWritable = i18n.Err("update.notWritable")
 
 // Detect dice si este osat se puede actualizar solo: hace falta poder escribir en su carpeta
-// (instalar.sh lo deja en ~/.local/bin).
+// (instalar.sh lo deja en ~/.local/bin). El del .deb o el .rpm lo actualiza el sistema.
 func Detect() (Kind, error) {
 	exe, err := executable()
 	if err != nil {
 		return "", err
+	}
+	if systemPackage(exe) {
+		return "", ErrSystemPackage
 	}
 	if !writableDir(filepath.Dir(exe)) {
 		return "", ErrNotWritable

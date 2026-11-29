@@ -206,6 +206,8 @@ export interface UpdateInfo {
   canApply: boolean
   /** Si no se puede, por qué. */
   manual: string
+  /** La instala el gestor de paquetes del sistema (.deb, .rpm): no hay nada que bajar. */
+  system: boolean
 }
 
 /** Novedades de la versión que se acaba de instalar (vacío si no hay que mostrar nada). */

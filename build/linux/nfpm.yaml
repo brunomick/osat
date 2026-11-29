@@ -1,0 +1,95 @@
+# Paquetes .deb y .rpm de osat (nfpm). Los arma build/linux/paquetes.sh, que se corre desde la raíz del
+# repo y pone las variables: OSAT_VERSION (sin la v), GLIBC_MIN (la glibc más nueva que pide el binario),
+# OSAT_KEYDIR (las claves públicas del repositorio) y RPM_KEY_FILE/RPM_KEY_ID (la clave que firma el .rpm).
+#
+# Además del programa, el paquete instala el repositorio de osat (apt o dnf/zypper) con su clave: desde ahí,
+# las versiones nuevas llegan con las actualizaciones del sistema. El repositorio lo arma build/linux/repo.sh
+# y se publica en GitHub Pages (.github/workflows/pages.yml).
+name: osat
+arch: amd64
+platform: linux
+version: ${OSAT_VERSION}
+section: net
+priority: optional
+maintainer: Bruno Mick <brunomick23@gmail.com>
+vendor: Bruno Mick
+homepage: https://brunomick.github.io/osat/
+license: GPL-3.0-or-later
+description: |-
+  All-in-one SSH, SFTP and remote desktop (RDP and VNC) client
+  Terminals, file transfers, remote desktops and web consoles side by side
+  in tiled tabs. Passwords are kept in the system keyring.
+
+# Lo que enlaza el binario (ver ldd): GTK 3, WebKitGTK 4.1 y la glibc. En rpm se piden las bibliotecas y no
+# los paquetes porque se llaman distinto en Fedora (webkit2gtk4.1) y en openSUSE (libwebkit2gtk-4_1-0).
+overrides:
+  deb:
+    depends:
+      - libc6 (>= ${GLIBC_MIN})
+      - libgtk-3-0
+      - libwebkit2gtk-4.1-0
+  rpm:
+    depends:
+      - libc.so.6(GLIBC_${GLIBC_MIN})(64bit)
+      - libgtk-3.so.0()(64bit)
+      - libwebkit2gtk-4.1.so.0()(64bit)
+
+contents:
+  - src: build/bin/osat
+    dst: /usr/bin/osat
+    file_info:
+      mode: 0755
+  - src: build/linux/osat.desktop
+    dst: /usr/share/applications/osat.desktop
+    file_info:
+      mode: 0644
+  # En /usr/share/pixmaps y no en hicolor: el ícono es de 1024x1024 y esa carpeta no está en la lista del
+  # tema hicolor de muchas distribuciones (ver instalar.sh). Con Icon=osat, pixmaps es el último lugar donde
+  # se busca y ahí lo encuentra.
+  - src: build/appicon.png
+    dst: /usr/share/pixmaps/osat.png
+    file_info:
+      mode: 0644
+
+  # apt (Debian, Ubuntu, Mint...). Son archivos de configuración: si el usuario los cambia, una versión
+  # nueva no se los pisa, y quedan hasta que se purga el paquete.
+  - src: build/linux/repo/osat.sources
+    dst: /etc/apt/sources.list.d/osat.sources
+    type: config|noreplace
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: ${OSAT_KEYDIR}/osat-archive-keyring.gpg
+    dst: /usr/share/keyrings/osat-archive-keyring.gpg
+    expand: true
+    packager: deb
+    file_info:
+      mode: 0644
+
+  # dnf (Fedora, RHEL...) y zypper (openSUSE).
+  - src: build/linux/repo/osat.repo
+    dst: /etc/yum.repos.d/osat.repo
+    type: config|noreplace
+    packager: rpm
+    file_info:
+      mode: 0644
+  - src: build/linux/repo/osat-zypp.repo
+    dst: /etc/zypp/repos.d/osat.repo
+    type: config|noreplace
+    packager: rpm
+    file_info:
+      mode: 0644
+  - src: ${OSAT_KEYDIR}/osat-archive-keyring.asc
+    dst: /etc/pki/rpm-gpg/RPM-GPG-KEY-osat
+    expand: true
+    packager: rpm
+    file_info:
+      mode: 0644
+
+# El .rpm va firmado (dnf y zypper lo comprueban con gpgcheck=1). El .deb no: apt comprueba la firma del
+# repositorio (InRelease), no la de cada paquete.
+rpm:
+  group: Applications/Internet
+  signature:
+    key_file: ${RPM_KEY_FILE}
+    key_id: ${RPM_KEY_ID}

@@ -247,6 +247,16 @@ const (
 	KindMac              Kind = "macos"
 )
 
+// ErrSystemPackage: osat se instaló con un paquete del sistema (el .deb o el .rpm): lo actualiza el
+// gestor de paquetes desde el repositorio de osat, no osat.
+var ErrSystemPackage = i18n.Err("update.systemPackage")
+
+// systemPackage dice si el programa está donde lo deja un paquete del sistema (/usr/bin): ahí manda el
+// gestor de paquetes, aunque se pueda escribir (corriendo como root). /usr/local es de quien instala a mano.
+func systemPackage(exe string) bool {
+	return strings.HasPrefix(exe, "/usr/") && !strings.HasPrefix(exe, "/usr/local/")
+}
+
 // suffix es el final del nombre del archivo de cada forma de instalar (ver .github/workflows/release.yml).
 var suffix = map[Kind]string{
 	KindWindowsPortable:  "-windows-x64-portable.zip",

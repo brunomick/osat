@@ -1,0 +1,8 @@
+[osat]
+name=osat
+baseurl=https://brunomick.github.io/osat/rpm
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-osat
+metadata_expire=6h

@@ -39,7 +39,7 @@
         <div class="actions">
           {#if u.info.canApply}
             <button class="primary" on:click={() => u?.kind === 'available' && installUpdate(u.info)}>{$t('update.installNow')}</button>
-          {:else}
+          {:else if !u.info.system}
             <button class="primary" on:click={openPage}>{$t('update.goToDownload')}</button>
           {/if}
           <button on:click={close}>{$t('update.later')}</button>

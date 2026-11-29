@@ -335,3 +335,19 @@ func TestUpdateURLOverrideNeedsHTTPS(t *testing.T) {
 		t.Fatalf("no se respetó la dirección local: %s", got)
 	}
 }
+
+// El .deb y el .rpm dejan osat en /usr/bin: ahí lo actualiza el sistema, no osat.
+func TestSystemPackage(t *testing.T) {
+	for exe, want := range map[string]bool{
+		"/usr/bin/osat":              true,
+		"/usr/lib/osat/osat":         true,
+		"/usr/local/bin/osat":        false,
+		"/home/ana/.local/bin/osat":  false,
+		"/opt/osat/osat":             false,
+		`C:\Users\ana\osat\osat.exe`: false,
+	} {
+		if got := systemPackage(exe); got != want {
+			t.Errorf("systemPackage(%q) = %v, quería %v", exe, got, want)
+		}
+	}
+}

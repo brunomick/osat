@@ -49,7 +49,15 @@ Bajá el archivo de tu sistema de la **[última versión](https://github.com/bru
 | Sistema | Archivo | Cómo instalarlo |
 |---|---|---|
 | **Windows** 10 y 11 | `…-windows-x64-setup.exe` | Ejecutá el instalador. Si Windows dice que la app no es conocida: *Más información → Ejecutar de todas formas*. También hay un `…-portable.zip` que anda sin instalar. |
-| **Linux** (Ubuntu 22.04+, Debian 12+) | `…-linux-x64.tar.gz` | `sudo apt install libwebkit2gtk-4.1-0` y después `tar xzf osat-*.tar.gz && sh osat-linux/instalar.sh`. osat no necesita `sudo` y aparece en el menú de aplicaciones. |
+| **Linux**: Ubuntu 22.04+, Debian 12+, Mint y derivados | `…-linux-x64.deb` | `sudo apt install ./osat-*.deb` (o abrilo con el centro de software). Agrega el repositorio de osat: las versiones nuevas llegan con las actualizaciones del sistema. |
+| **Linux**: Fedora, openSUSE | `…-linux-x64.rpm` | `sudo rpm --import https://brunomick.github.io/osat/osat.asc` y después `sudo dnf install ./osat-*.rpm` (o `sudo zypper install ./osat-*.rpm`). Agrega el repositorio de osat: las versiones nuevas llegan con las actualizaciones del sistema. |
+| **Linux**: otras distribuciones | `…-linux-x64.tar.gz` | Instalá WebKitGTK 4.1 (en Debian y Ubuntu, `sudo apt install libwebkit2gtk-4.1-0`) y después `tar xzf osat-*.tar.gz && sh osat-linux/instalar.sh`. osat no necesita `sudo`, aparece en el menú de aplicaciones y se actualiza solo. |
+
+**En Linux, un solo comando hace todo** (en cualquier distribución): elige el paquete de tu sistema, lo instala con apt, dnf o zypper y agrega el repositorio de osat. En otras distribuciones instala el `.tar.gz` para tu usuario.
+
+```bash
+curl -fsSL https://brunomick.github.io/osat/install.sh | sh
+```
 | **macOS** (Apple silicon e Intel) | `…-macos-universal.zip` | Descomprimilo y mové osat a *Aplicaciones*. La app no está firmada: la primera vez macOS la bloquea; intentá abrirla, cerrá el aviso y andá a *Ajustes del Sistema → Privacidad y seguridad → Abrir de todos modos*. |
 
 - **Android (beta)**: terminal SSH y SFTP. Por ahora se compila desde el código: ver [android/README.md](android/README.md).

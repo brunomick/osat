@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -28,6 +29,7 @@ type UpdateInfo struct {
 	PageURL   string `json:"pageUrl"`   // página de la Release, para bajarla a mano
 	CanApply  bool   `json:"canApply"`  // osat se puede actualizar solo en este sistema
 	Manual    string `json:"manual"`    // si no se puede, por qué
+	System    bool   `json:"system"`    // la instala el gestor de paquetes del sistema: no hay nada que bajar
 }
 
 // WhatsNew es el aviso de "Novedades" después de actualizar (vacío si no hay que mostrar nada).
@@ -69,6 +71,14 @@ func (a *App) UpdateCheck(lang string, beta bool) (UpdateInfo, error) {
 	info := UpdateInfo{Current: cur, Latest: rel.Version, Beta: rel.Beta, Available: updater.Newer(rel.Version, cur), Notes: updater.NotesFor(rel.Body, lang), PageURL: rel.PageURL}
 	if _, err := updater.Detect(); err != nil {
 		info.Manual = err.Error()
+		// Instalado con el .deb o el .rpm: el repositorio de osat solo tiene las estables.
+		if errors.Is(err, updater.ErrSystemPackage) {
+			if rel.Beta {
+				info.Manual = i18n.T("update.systemPackageBeta")
+			} else {
+				info.System = true
+			}
+		}
 	} else {
 		info.CanApply = true
 	}

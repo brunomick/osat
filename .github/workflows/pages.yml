@@ -1,11 +1,16 @@
-# Publishes the landing page in site/ to GitHub Pages.
-# One-time setup: Settings → Pages → Build and deployment → Source: "GitHub Actions".
+# Publishes the landing page in site/ to GitHub Pages, together with osat's Linux repository (apt and dnf)
+# under /apt and /rpm, built by build/linux/repo.sh from the .deb and .rpm of the latest stable releases.
+# The release workflow runs this one after publishing a stable version (Pages replaces the whole site on
+# every deploy, so the repository is rebuilt every time). Before deploying, the repository is tested by
+# installing osat from it in clean containers.
+# One-time setup: Settings → Pages → Build and deployment → Source: "GitHub Actions", and the
+# OSAT_GPG_KEY secret (see docs/desarrollo.md).
 name: Pages
 
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml']
+    paths: ['site/**', 'build/linux/repo.sh', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -19,7 +24,7 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -28,8 +33,85 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
+
+      # The 3 latest stable releases that come with packages (betas aren't in the repository).
+      - name: Linux packages
+        id: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp -r site _site
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '
+            [.[] | select((.draft or .prerelease) | not)
+                 | select(any(.assets[]; .name | endswith("-linux-x64.deb")))][:3][].tag_name' > tags
+          if [ ! -s tags ]; then
+            echo "No release has Linux packages yet: publishing the site without the repository."
+            exit 0
+          fi
+          mkdir packages
+          while read -r tag; do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir packages --pattern '*-linux-x64.deb' --pattern '*-linux-x64.rpm'
+          done < tags
+          ls -l packages
+          echo "found=true" >> "$GITHUB_OUTPUT"
+
+      - name: Linux repository
+        if: steps.packages.outputs.found == 'true'
+        env:
+          OSAT_GPG_KEY: ${{ secrets.OSAT_GPG_KEY }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq apt-utils createrepo-c > /dev/null
+          sh build/linux/repo.sh packages _site
+          # Fixed links to the newest version, for site/install.sh (curl … | sh).
+          newest=$(head -n 1 tags)
+          cp "packages/osat-$newest-linux-x64.deb" _site/osat.deb
+          cp "packages/osat-$newest-linux-x64.rpm" _site/osat.rpm
+
+      # apt and dnf against the repository just built, served from this machine, with its key: they check the
+      # signatures and install the newest version, as a user's system would. Then site/install.sh, piped
+      # from curl as users run it, on each package manager it handles.
+      - name: Test the repository
+        if: steps.packages.outputs.found == 'true'
+        run: |
+          python3 -m http.server 8000 --directory _site > /dev/null 2>&1 &
+          sleep 1
+          newest=$(head -n 1 tags)
+          newest=${newest#v}
+          echo "::group::debian"
+          docker run --rm --network host -v "$PWD/_site/osat.asc:/osat.asc:ro" debian:12 sh -ec "
+            printf 'Types: deb\nURIs: http://localhost:8000/apt\nSuites: stable\nComponents: main\nSigned-By: /osat.asc\n' > /etc/apt/sources.list.d/test.sources
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq osat > /dev/null
+            dpkg-query -W osat | tee /dev/stderr | grep -qF '$newest'"
+          echo "::endgroup::"
+          echo "::group::fedora"
+          docker run --rm --network host -v "$PWD/_site/osat.asc:/osat.asc:ro" fedora:latest sh -ec "
+            printf '[test]\nname=test\nbaseurl=http://localhost:8000/rpm\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file:///osat.asc\n' > /etc/yum.repos.d/test.repo
+            dnf install -y -q osat
+            rpm -q osat | tee /dev/stderr | grep -qF '$newest'"
+          echo "::endgroup::"
+          install='curl -fsSL http://localhost:8000/install.sh | OSAT_URL=http://localhost:8000 sh'
+          echo "::group::install.sh: debian (apt)"
+          docker run --rm --network host debian:12 sh -ec "
+            apt-get update -qq && apt-get install -y -qq curl > /dev/null
+            $install
+            dpkg-query -W osat | tee /dev/stderr | grep -qF '$newest'"
+          echo "::endgroup::"
+          echo "::group::install.sh: fedora (dnf)"
+          docker run --rm --network host fedora:latest sh -ec "
+            $install
+            rpm -q osat | tee /dev/stderr | grep -qF '$newest'"
+          echo "::endgroup::"
+          echo "::group::install.sh: opensuse (zypper)"
+          docker run --rm --network host opensuse/tumbleweed sh -ec "
+            zypper --non-interactive --quiet install curl
+            $install
+            rpm -q osat | tee /dev/stderr | grep -qF '$newest'"
+          echo "::endgroup::"
+
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
-          path: site
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

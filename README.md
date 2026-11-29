@@ -49,7 +49,15 @@ Download the file for your system from the **[latest release](https://github.com
 | System | File | How to install |
 |---|---|---|
 | **Windows** 10 and 11 | `…-windows-x64-setup.exe` | Run the installer. If Windows says the app is unrecognized: *More info → Run anyway*. There's also a `…-portable.zip` that runs without installing. |
-| **Linux** (Ubuntu 22.04+, Debian 12+) | `…-linux-x64.tar.gz` | `sudo apt install libwebkit2gtk-4.1-0`, then `tar xzf osat-*.tar.gz && sh osat-linux/instalar.sh`. No `sudo` needed for osat itself; it shows up in your applications menu. |
+| **Linux**: Ubuntu 22.04+, Debian 12+, Mint and derivatives | `…-linux-x64.deb` | `sudo apt install ./osat-*.deb` (or open it with your software center). It adds osat's repository: new versions come with your system updates. |
+| **Linux**: Fedora, openSUSE | `…-linux-x64.rpm` | `sudo rpm --import https://brunomick.github.io/osat/osat.asc`, then `sudo dnf install ./osat-*.rpm` (or `sudo zypper install ./osat-*.rpm`). It adds osat's repository: new versions come with your system updates. |
+| **Linux**: other distributions | `…-linux-x64.tar.gz` | Install WebKitGTK 4.1 (on Debian and Ubuntu, `sudo apt install libwebkit2gtk-4.1-0`), then `tar xzf osat-*.tar.gz && sh osat-linux/instalar.sh`. No `sudo` needed for osat itself; it shows up in your applications menu and updates itself. |
+
+**On Linux, one command does it all** (any distribution): it picks the right package for yours, installs it with apt, dnf or zypper, and adds osat's repository. On other distributions it installs the `.tar.gz` for your user.
+
+```bash
+curl -fsSL https://brunomick.github.io/osat/install.sh | sh
+```
 | **macOS** (Apple silicon and Intel) | `…-macos-universal.zip` | Unzip and move osat to *Applications*. The app isn't signed: the first time macOS blocks it; try to open it, close the warning and go to *System Settings → Privacy & Security → Open Anyway*. |
 
 - **Android (beta)**: SSH terminal and SFTP. For now you build it from source: see [android/README.md](android/README.md).
