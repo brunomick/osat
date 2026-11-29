@@ -48,6 +48,14 @@ type sharedClient struct {
 
 	agentOnce sync.Once // el manejador del reenvío del agente se registra una sola vez
 	sudoPass  string    // contraseña de sudo que funcionó, solo en memoria (ver sudo.go); protegida por mu
+
+	// Reenvío del agente (agentconfirm.go), protegidos por mu: a quién se le pregunta, qué conexión es y si la
+	// persona ya permitió firmar hasta que se cierre. agentAskMu hace que las preguntas vayan de a una.
+	agentAsk   func(AgentRequest) string
+	agentName  string
+	agentHost  string
+	agentAll   bool
+	agentAskMu sync.Mutex
 }
 
 // lost se cierra cuando la conexión SSH se corta (o se cierra).
@@ -85,8 +93,13 @@ func (s *sharedClient) acquire() error {
 // serveAgent atiende los canales del agente que abre el servidor (reenvío del
 // agente). Cada canal conecta al agente de esta PC en ese momento: en Windows
 // no hay una conexión fija que mantener, y así sirve aunque el agente se haya
-// reiniciado o abierto después de la primera terminal.
-func (s *sharedClient) serveAgent() {
+// reiniciado o abierto después de la primera terminal. Cada firma la pregunta ask (ver agentconfirm.go).
+func (s *sharedClient) serveAgent(ask func(AgentRequest) string, name, host string) {
+	s.mu.Lock()
+	if s.agentAsk == nil {
+		s.agentAsk, s.agentName, s.agentHost = ask, name, host
+	}
+	s.mu.Unlock()
 	s.agentOnce.Do(func() {
 		chans := s.client.HandleChannelOpen("auth-agent@openssh.com")
 		if chans == nil {
@@ -108,7 +121,7 @@ func (s *sharedClient) serveAgent() {
 				}
 				go ssh.DiscardRequests(reqs)
 				go func() {
-					_ = agent.ServeAgent(ag, ch)
+					_ = agent.ServeAgent(&confirmAgent{ag: ag, allow: s.allowSign}, ch)
 					ch.Close()
 					if conn != nil {
 						conn.Close()
@@ -441,7 +454,7 @@ func (m *Manager) startShellCmd(sh *sharedClient, c store.Connection, cols, rows
 		if !agentAvailable() {
 			notices = append(notices, grayNotice(i18n.T("remote.agentNone"))...)
 		} else {
-			sh.serveAgent()
+			sh.serveAgent(m.askAgent, c.Name, c.Host)
 			if err := agent.RequestAgentForwarding(sess); err != nil {
 				notices = append(notices, grayNotice(i18n.T("remote.agentDenied"))...)
 			}

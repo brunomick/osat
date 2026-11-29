@@ -30,8 +30,8 @@
   import Toasts from './components/Toasts.svelte'
   import TitleBar from './components/TitleBar.svelte'
   import { t as tl, tr } from './lib/i18n'
-  import { api, errorText, on, onFileDrop, type AuthPrompt, type Transfer } from './lib/api'
-  import { questionsDialog } from './lib/dialog'
+  import { api, errorText, on, onFileDrop, type AgentConfirm, type AuthPrompt, type Transfer } from './lib/api'
+  import { choiceDialog, questionsDialog } from './lib/dialog'
   import { focusedTabs, focusedPane, layout, paneRects, panes, tabDrag } from './lib/layout'
   import { broadcast, isActive as broadcastActive, prune as pruneBroadcast, stop as stopBroadcast } from './lib/broadcast'
   import { fileDrag } from './lib/filedrag'
@@ -207,6 +207,21 @@
       api.answerAuthPrompt(p.id, answers).catch(() => {})
     })
 
+    // Reenvío del agente: el servidor quiere firmar con una clave del agente de esta PC (ver remote/agentconfirm.go).
+    const offAgent = on('agent:confirm', async (r: AgentConfirm) => {
+      const d = await choiceDialog({
+        title: tr('app.agentTitle', { name: r.name }),
+        message: tr('app.agentMsg', { host: r.host }),
+        list: [r.key, r.fingerprint],
+        choices: [
+          { value: 'deny', label: tr('app.agentDeny') },
+          { value: 'session', label: tr('app.agentSession') },
+          { value: 'once', label: tr('app.agentOnce'), kind: 'primary' },
+        ],
+      })
+      api.answerAgentConfirm(r.id, d === 'once' || d === 'session' ? d : 'deny').catch(() => {})
+    })
+
     onFileDrop((_x, _y, paths) => {
       if ($locked) return
       const id = $activeTabId
@@ -251,6 +266,7 @@
       off()
       offUnshared()
       offPrompt()
+      offAgent()
       window.removeEventListener('keydown', onKey, true)
     }
   })

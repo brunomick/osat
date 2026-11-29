@@ -629,6 +629,15 @@ export interface AuthPrompt {
   questions: { text: string; echo: boolean }[]
 }
 
+/** El servidor quiere firmar con el agente SSH de esta PC (reenvío del agente): hay que permitirlo o no. */
+export interface AgentConfirm {
+  id: string
+  name: string
+  host: string
+  key: string
+  fingerprint: string
+}
+
 export interface OsatError {
   code:
     | 'NEED_SECRET'
@@ -862,6 +871,7 @@ export const api = {
   pickDownloadDir: (): Promise<string> => app().PickDownloadDir(),
   pickLogDir: (): Promise<string> => app().PickLogDir(),
   answerAuthPrompt: (id: string, answers: string[] | null): Promise<void> => app().AnswerAuthPrompt(id, answers),
+  answerAgentConfirm: (id: string, decision: 'once' | 'session' | 'deny'): Promise<void> => app().AnswerAgentConfirm(id, decision),
   rdpOpen: (r: { connectionId: string; secret: string; jumpSecrets?: Record<string, { secret: string; save: boolean }> }): Promise<RdpSession> =>
     app().RdpOpen(r),
   rdpTrustCert: (hostPort: string, fingerprint: string): Promise<void> => app().RdpTrustCert(hostPort, fingerprint),

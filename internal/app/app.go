@@ -415,6 +415,9 @@ func (a *App) ForgetHostKey(host string) error             { return a.hk.Forget(
 // AnswerAuthPrompt responde una pregunta keyboard-interactive (nil = cancelar).
 func (a *App) AnswerAuthPrompt(id string, answers []string) { a.mgr.AnswerPrompt(id, answers) }
 
+// AnswerAgentConfirm contesta un "agent:confirm" (el servidor quiere firmar con el agente): "once", "session" o "deny".
+func (a *App) AnswerAgentConfirm(id, decision string) { a.mgr.AnswerAgent(id, decision) }
+
 // ---------- Sesiones ----------
 
 func (a *App) OpenTerminal(req remote.ConnectRequest) (remote.SessionInfo, error) {

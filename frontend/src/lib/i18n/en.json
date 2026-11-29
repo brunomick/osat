@@ -348,7 +348,7 @@
     "jumpGatewayHelp": "Can't be combined with an RD Gateway.",
     "advanced": "Advanced options",
     "forwardAgent": "Forward the SSH agent",
-    "forwardAgentWarn": "While the session is open, the server's administrator (root) can use your agent to authenticate elsewhere on your behalf. Enable it only on servers you trust.",
+    "forwardAgentWarn": "The server can ask to sign with the keys in this PC’s agent (to log in to another server, a git push…). osat asks you every time and you can allow it once or until the connection closes; the server can’t add or remove keys. Enable it only on servers you trust.",
     "proxy": "Proxy",
     "proxyHelp": "A SOCKS5 or HTTP proxy the connection goes through: socks5://host:port or http://host:port. No user or password.",
     "proxyCommand": "ProxyCommand",
@@ -986,7 +986,12 @@
     "waitingOther": "Waiting for the connection from another tab of {title}…",
     "settingsError": "Couldn't read the settings: {error}",
     "transferError": "Error in {name}: {error}",
-    "authTitle": "Authentication — {host}"
+    "authTitle": "Authentication — {host}",
+    "agentTitle": "{name} wants to use your SSH key",
+    "agentMsg": "The server {host} is asking to sign with a key from this PC’s SSH agent (for example, to log in to another server or do a git push). Allow it only if you asked for it.",
+    "agentOnce": "Allow this time",
+    "agentSession": "Allow until the connection closes",
+    "agentDeny": "Deny"
   },
   "dialog": {
     "remember": "Remember in the system's secure store",

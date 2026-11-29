@@ -67,8 +67,9 @@ func (m *Manager) gitRun(sessionID, dir, script string, stdin []byte, timeout ti
 		return nil, 0, "", err
 	}
 	forwardAgent := false
+	var agentName, agentHost string
 	if c, ok := m.storeConn(src.ConnID); ok {
-		forwardAgent = c.ForwardAgent
+		forwardAgent, agentName, agentHost = c.ForwardAgent, c.Name, c.Host
 	}
 	err = m.withClient(sessionID, func(c *ssh.Client) error {
 		sess, err := c.NewSession()
@@ -78,7 +79,7 @@ func (m *Manager) gitRun(sessionID, dir, script string, stdin []byte, timeout ti
 		defer sess.Close()
 		// Con el reenvío del agente activo, el push por SSH puede usar las claves de esta PC.
 		if forwardAgent && agentAvailable() {
-			src.shared.serveAgent()
+			src.shared.serveAgent(m.askAgent, agentName, agentHost)
 			_ = agent.RequestAgentForwarding(sess)
 		}
 		var o limitedBuffer

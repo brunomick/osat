@@ -348,7 +348,7 @@
     "jumpGatewayHelp": "No se puede combinar con un RD Gateway.",
     "advanced": "Opciones avanzadas",
     "forwardAgent": "Reenviar el agente SSH",
-    "forwardAgentWarn": "Mientras la sesión esté abierta, el administrador (root) del servidor puede usar tu agente para autenticarse en otros lugares en tu nombre. Activalo solo en servidores de confianza.",
+    "forwardAgentWarn": "El servidor puede pedir firmar con las claves del agente de esta PC (para entrar a otro servidor, un git push…). osat te pregunta cada vez y podés permitirlo una vez o hasta cerrar la conexión; el servidor no puede agregar ni borrar claves. Activalo solo en servidores de confianza.",
     "proxy": "Proxy",
     "proxyHelp": "Un proxy SOCKS5 o HTTP por el que pasa la conexión: socks5://host:puerto o http://host:puerto. Sin usuario ni contraseña.",
     "proxyCommand": "ProxyCommand",
@@ -986,7 +986,12 @@
     "waitingOther": "Esperando la conexión de otra pestaña de {title}…",
     "settingsError": "No se pudieron leer los ajustes: {error}",
     "transferError": "Error en {name}: {error}",
-    "authTitle": "Autenticación — {host}"
+    "authTitle": "Autenticación — {host}",
+    "agentTitle": "{name} quiere usar tu clave SSH",
+    "agentMsg": "El servidor {host} pide firmar con una clave del agente SSH de esta PC (por ejemplo, para entrar a otro servidor o hacer un git push). Permitilo solo si lo pediste vos.",
+    "agentOnce": "Permitir esta vez",
+    "agentSession": "Permitir hasta cerrar la conexión",
+    "agentDeny": "Rechazar"
   },
   "dialog": {
     "remember": "Recordar en el almacén seguro del sistema",
