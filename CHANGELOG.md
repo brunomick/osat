@@ -4,7 +4,9 @@ Todos los cambios importantes de osat se anotan acá.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
-## [Sin publicar]
+## [1.3.0] - 2026-11-29
+
+Trae todo lo de la beta 1.3.0-beta.1 (proxy y ProxyCommand, `known_hosts` de OpenSSH, algoritmos antiguos, generar claves SSH, permisos y vista previa de imágenes en el explorador de archivos, actualizaciones firmadas) y además:
 
 ### Agregado
 

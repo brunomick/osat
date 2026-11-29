@@ -4,7 +4,9 @@ The important changes in osat, in English. Versions before 0.4.0 are only in the
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.3.0] - 2026-11-29
+
+It brings everything in the 1.3.0-beta.1 beta (proxy and ProxyCommand, OpenSSH `known_hosts`, legacy algorithms, SSH key generation, permissions and image preview in the file browser, signed updates) and also:
 
 ### Added
 
