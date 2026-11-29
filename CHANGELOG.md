@@ -4,6 +4,40 @@ Todos los cambios importantes de osat se anotan acá.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [1.3.0-beta.1] - 2026-11-29
+
+Versión beta: trae cambios que todavía se están probando.
+
+### Agregado
+
+- **Proxy y ProxyCommand** en las conexiones SSH (*Opciones avanzadas*): la conexión puede pasar por un proxy SOCKS5 o HTTP (`socks5://host:puerto` o `http://host:puerto`) o abrirse con un comando de esta PC, como el `ProxyCommand` de OpenSSH (`%h`, `%p` y `%r` son el host, el puerto y el usuario). Al importar de OpenSSH, el `ProxyCommand` ahora se trae.
+- **osat usa también el `known_hosts` de OpenSSH** (`~/.ssh/known_hosts`) para verificar los servidores: si ya confiaste en uno con `ssh`, osat no vuelve a preguntar, y si su clave cambió, avisa. osat no escribe nunca en ese archivo.
+- **Permitir algoritmos antiguos** (*Opciones avanzadas*): para switches, routers y servidores viejos que solo hablan algoritmos inseguros, como `diffie-hellman-group1-sha1` o `ssh-rsa` con SHA-1. Con un servidor moderno se sigue usando uno seguro. Al importar de OpenSSH se activa solo si el Host los pide.
+- **Generar claves SSH**: *Generar…*, junto a *Examinar*, crea una clave ed25519 en tu carpeta `.ssh`, con passphrase opcional, y muestra la clave pública para copiarla al servidor. Nunca pisa una clave que ya exista.
+- **Permisos en el explorador de archivos**: casillas de leer, escribir y ejecutar para dueño, grupo y otros, setuid, setgid y sticky, el número en octal, y el dueño y el grupo. Si el servidor no te deja cambiar algo, osat ofrece hacerlo como root.
+- **Vista previa de imágenes**: doble clic en una imagen del servidor (`.png`, `.jpg`, `.gif`, `.webp`, `.svg`…) la muestra, con su tamaño y dimensiones, hasta 20 MB.
+- **Rellenar con cualquier credencial**: en el panel de credenciales de los sitios, *Rellenar* aparece en todas. Las del sitio se ven en color y las demás sin color.
+
+### Cambiado
+
+- **El puente con Claude viene apagado** en las instalaciones nuevas: no abre ningún puerto hasta que lo encendés en *Configuración → Claude MCP*. Si ya lo tenías encendido, sigue igual.
+- **Los comandos de solo lectura del puente con Claude** piden las opciones después del subcomando (`kubectl get pods -n prod`, no `kubectl -n prod get pods`). En PowerShell y cmd no se aceptan como de solo lectura: Claude tiene que pedirte permiso.
+- **El relleno automático de los sitios va solo por https** (o en esta PC). En una página http se abre el panel de credenciales y decidís vos.
+
+### Seguridad
+
+- **Actualizaciones firmadas**: cada versión se publica con una firma, y a partir de esta osat solo instala actualizaciones con una firma válida. Si alguien cambiara un archivo de una versión publicada, osat no lo instala.
+- **Filtro de solo lectura del puente con Claude**: ya no se puede saltear partiendo nombres con comillas (`~/'.ss'h/id_''rsa`) ni poniendo una opción con valor antes del subcomando (`kubectl -n get delete …`), y se vedan más opciones que escriben o cambian algo (`ss -D`, `dmesg -n`, `sysctl -f`, `tree -R`, la `e` de `ps`).
+- **Antes de escribir un comando, el puente borra lo que quedó escrito en el prompt**, así un comando de Claude nunca se suma a algo a medio escribir.
+- **Reenvío del agente SSH con confirmación**: cada vez que el servidor quiere firmar con tu agente, osat pregunta (esta vez, hasta cerrar la conexión o rechazar). El servidor ya no puede agregar, borrar ni bloquear claves de tu agente.
+- **Las claves que trae un `.osat` se guardan protegidas** en Windows, como el resto de los secretos: solo las puede abrir tu cuenta en esta PC, aunque no tengan passphrase. Las que ya estaban se protegen al abrir osat.
+- **Las credenciales de los sitios ya no se pierden** si la clave que las cifra no se puede abrir un momento: osat avisa en lugar de reemplazarla.
+- **Dependencias actualizadas**, entre ellas la de SSH, con arreglos para cortes que podía provocar un servidor.
+
+### Corregido
+
+- **En Windows, actualizar ya no vuelve a crear el acceso directo del escritorio** si lo habías borrado.
+
 ## [1.2.1] - 2026-11-27
 
 ### Agregado

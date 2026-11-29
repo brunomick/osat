@@ -4,6 +4,40 @@ The important changes in osat, in English. Versions before 0.4.0 are only in the
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.0-beta.1] - 2026-11-29
+
+Beta version: it brings changes that are still being tested.
+
+### Added
+
+- **Proxy and ProxyCommand** for SSH connections (*Advanced options*): the connection can go through a SOCKS5 or HTTP proxy (`socks5://host:port` or `http://host:port`) or be opened by a command on this PC, like OpenSSH's `ProxyCommand` (`%h`, `%p` and `%r` are the host, port and user). Importing from OpenSSH now brings the `ProxyCommand` along.
+- **osat also uses OpenSSH's `known_hosts`** (`~/.ssh/known_hosts`) to verify servers: if you already trusted one with `ssh`, osat doesn't ask again, and if its key changed, it warns you. osat never writes to that file.
+- **Allow old algorithms** (*Advanced options*): for switches, routers and old servers that only speak insecure algorithms, such as `diffie-hellman-group1-sha1` or `ssh-rsa` with SHA-1. With a modern server a secure one is still used. Importing from OpenSSH turns it on only if the Host asks for them.
+- **Generate SSH keys**: *Generate…*, next to *Browse*, creates an ed25519 key in your `.ssh` folder, with an optional passphrase, and shows the public key so you can copy it to the server. It never overwrites an existing key.
+- **Permissions in the file explorer**: read, write and execute checkboxes for owner, group and others, setuid, setgid and sticky, the octal number, and the owner and group. If the server doesn't let you change something, osat offers to do it as root.
+- **Image preview**: double-clicking an image on the server (`.png`, `.jpg`, `.gif`, `.webp`, `.svg`…) shows it, with its size and dimensions, up to 20 MB.
+- **Fill in with any credential**: in the sites' credentials panel, *Fill in* shows on all of them. The site's own ones are in color and the rest without color.
+
+### Changed
+
+- **The Claude bridge is off** on new installs: it opens no port until you turn it on in *Settings → Claude MCP*. If you already had it on, it stays on.
+- **The Claude bridge's read-only commands** need the options after the subcommand (`kubectl get pods -n prod`, not `kubectl -n prod get pods`). In PowerShell and cmd they aren't accepted as read-only: Claude has to ask for your permission.
+- **Sites are filled in automatically only over https** (or on this PC). On an http page the credentials panel opens and you decide.
+
+### Security
+
+- **Signed updates**: every version is published with a signature, and from this one on osat only installs updates with a valid signature. If someone changed a file of a published version, osat won't install it.
+- **The Claude bridge's read-only filter**: it can no longer be bypassed by splitting names with quotes (`~/'.ss'h/id_''rsa`) or by putting an option with a value before the subcommand (`kubectl -n get delete …`), and more options that write or change something are blocked (`ss -D`, `dmesg -n`, `sysctl -f`, `tree -R`, the `e` of `ps`).
+- **Before typing a command, the bridge erases whatever was left typed at the prompt**, so a command from Claude is never added to something half-typed.
+- **SSH agent forwarding with confirmation**: every time the server wants to sign with your agent, osat asks (this time, until the connection closes, or deny). The server can no longer add, remove or lock keys in your agent.
+- **Keys that come in an `.osat` are stored protected** on Windows, like the rest of the secrets: only your account on this PC can open them, even without a passphrase. The ones you already had are protected when osat opens.
+- **Sites' credentials are no longer lost** if the key that encrypts them can't be opened for a moment: osat warns you instead of replacing it.
+- **Updated dependencies**, among them the SSH one, with fixes for disconnections a server could cause.
+
+### Fixed
+
+- **On Windows, updating no longer recreates the desktop shortcut** if you had deleted it.
+
 ## [1.2.1] - 2026-11-27
 
 ### Added
