@@ -53,6 +53,19 @@ func DataHome() string {
 	return os.Getenv("HOME") + "/.local/share"
 }
 
+// TempDir es la carpeta para archivos temporales que tiene que leer un programa del sistema (los scripts de
+// mongosh): en Flatpak, el /tmp del sandbox no es el del sistema, así que va en la caché del usuario
+// (~/.cache/osat, que se ve igual de los dos lados). Fuera de Flatpak es "" (el temporal de siempre).
+func TempDir() string {
+	if !Flatpak() {
+		return ""
+	}
+	if d := os.Getenv("HOST_XDG_CACHE_HOME"); d != "" {
+		return d + "/osat"
+	}
+	return os.Getenv("HOME") + "/.cache/osat"
+}
+
 // HostPath da la ruta con la que se ve, desde acá, un archivo del sistema: en Flatpak, /etc/shells del
 // sistema es /run/host/etc/shells (el /etc del sandbox es el del runtime).
 func HostPath(p string) string {

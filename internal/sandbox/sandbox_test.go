@@ -102,6 +102,24 @@ func TestDataHome(t *testing.T) {
 	}
 }
 
+// Los scripts de mongosh los lee el mongosh del sistema: en Flatpak no pueden ir al /tmp del sandbox.
+func TestTempDir(t *testing.T) {
+	outsideFlatpak(t)
+	if got := TempDir(); got != "" {
+		t.Fatalf("fuera de Flatpak: %q", got)
+	}
+	inFlatpak(t)
+	t.Setenv("HOME", "/home/ana")
+	t.Setenv("HOST_XDG_CACHE_HOME", "")
+	if got := TempDir(); got != "/home/ana/.cache/osat" {
+		t.Fatalf("en Flatpak: %q", got)
+	}
+	t.Setenv("HOST_XDG_CACHE_HOME", "/datos/cache")
+	if got := TempDir(); got != "/datos/cache/osat" {
+		t.Fatalf("con HOST_XDG_CACHE_HOME: %q", got)
+	}
+}
+
 func TestHostPath(t *testing.T) {
 	outsideFlatpak(t)
 	if got := HostPath("/etc/shells"); got != "/etc/shells" {

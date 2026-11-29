@@ -266,7 +266,11 @@ jobs:
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "osat ${GITHUB_REF_NAME#v}"
-          git push -q origin "$branch"
+          # Si se vuelve a correr, la rama se reemplaza y el PR que ya estaba se actualiza solo.
+          git push -q --force origin "$branch"
+          if [ -n "$(GH_TOKEN="$FLATHUB_TOKEN" gh pr list --repo flathub/io.github.brunomick.osat --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            exit 0
+          fi
           GH_TOKEN="$FLATHUB_TOKEN" gh pr create --repo flathub/io.github.brunomick.osat --head "$branch" \
             --title "osat ${GITHUB_REF_NAME#v}" \
             --body "Versión ${GITHUB_REF_NAME#v}: https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"
