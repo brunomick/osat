@@ -963,6 +963,7 @@
     "discardClose": "Discard and close",
     "downloadMany": "Download {count} items",
     "download": "Download…",
+    "preview": "Preview",
     "edit": "Edit",
     "editNewTab": "Edit in new tab",
     "openAsRoot": "Open as root (sudo)",

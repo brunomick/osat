@@ -963,6 +963,7 @@
     "discardClose": "Descartar y cerrar",
     "downloadMany": "Descargar {count} elementos",
     "download": "Descargar…",
+    "preview": "Vista previa",
     "edit": "Editar",
     "editNewTab": "Editar en pestaña nueva",
     "openAsRoot": "Abrir como root (sudo)",

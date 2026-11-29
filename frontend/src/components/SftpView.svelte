@@ -9,6 +9,8 @@
   import SftpSearch from './SftpSearch.svelte'
   import SyncDialog from './SyncDialog.svelte'
   import PermissionsDialog from './PermissionsDialog.svelte'
+  import ImagePreview from './ImagePreview.svelte'
+  import { isImage } from '../lib/images'
   import { api, errorText, fmtSize, isServerGone, on, type FileEntry, type Listing, type SessionInfo } from '../lib/api'
   import { connectTab, CancelledError } from '../lib/connect'
   import { reconnect, type Reconnector } from '../lib/reconnect'
@@ -266,12 +268,16 @@
   }
   const join = (name: string) => (cwd.endsWith('/') ? cwd + name : `${cwd}/${name}`)
 
-  // Doble clic / Enter: carpetas se navegan; archivos se abren en el editor
-  // (o se descargan si no son texto editable).
+  // Doble clic / Enter: carpetas se navegan; las imágenes se previsualizan; el resto de los archivos se abren en
+  // el editor (o se descargan si no son texto editable).
   async function open(e: FileEntry) {
     if (e.isDir) navigate(e.path)
+    else if (isImage(e.name)) previewEntry = e
     else if (!(await edit(e, true))) download([e.path])
   }
+
+  /** La imagen de la vista previa (ver ImagePreview); null = cerrada. */
+  let previewEntry: FileEntry | null = null
 
   // ---------- Arrastrar elementos ----------
   // Soltar sobre una carpeta (de la lista o de la barra de ruta) de este u otro
@@ -742,6 +748,7 @@
         { label: many ? tr('sftp.downloadMany', { count: sel.length }) : tr('sftp.download'), icon: 'download', action: () => download(sel.map((x) => x.path)) },
         ...(!e.isDir && !many
           ? [
+              ...(isImage(e.name) ? [{ label: tr('sftp.preview'), icon: 'eye', action: () => (previewEntry = e) }] : []),
               { label: tr('sftp.edit'), icon: 'edit', action: () => edit(e) },
               { label: tr('sftp.editNewTab'), action: () => edit(e, false, true) },
               { label: tr('sftp.openAsRoot'), icon: 'lock', action: () => editAsRoot(e) },
@@ -1027,6 +1034,18 @@
 
 {#if syncOpen && sessionId}
   <SyncDialog {sessionId} {cwd} on:close={() => (syncOpen = false)} />
+{/if}
+
+{#if previewEntry && sessionId}
+  <ImagePreview
+    {sessionId}
+    entry={previewEntry}
+    on:close={() => (previewEntry = null)}
+    on:download={() => {
+      if (previewEntry) download([previewEntry.path])
+      previewEntry = null
+    }}
+  />
 {/if}
 
 {#if permEntry && sessionId}

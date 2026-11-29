@@ -854,6 +854,8 @@ export const api = {
   sftpDragOut: (id: string, paths: string[]): Promise<boolean> => app().SftpDragOut(id, paths),
   sftpRemove: (id: string, paths: string[]): Promise<void> => app().SftpRemove(id, paths),
   sftpChmod: (id: string, p: string, mode: number): Promise<void> => app().SftpChmod(id, p, mode),
+  /** Una imagen del servidor como dirección data: (hasta 20 MB). */
+  sftpReadImage: (id: string, p: string): Promise<string> => app().SftpReadImage(id, p),
   sftpSudoChmod: (id: string, p: string, mode: number, password: string): Promise<void> => app().SftpSudoChmod(id, p, mode, password),
   /** Dueño y grupo: los números siempre; los nombres si el servidor deja correr comandos. */
   sftpOwnership: (id: string, p: string): Promise<{ uid: number; gid: number; user: string; group: string }> =>

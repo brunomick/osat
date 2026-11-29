@@ -3,6 +3,8 @@ package i18n
 // Textos de internal/remote.
 func init() {
 	for k, v := range map[string]entry{
+		"remote.notAnImage":         {es: "%s no es una imagen que osat pueda mostrar", en: "%s isn't an image osat can show"},
+		"remote.imageTooBig":        {es: "%s pesa más de %d MB: bajala para verla", en: "%s is larger than %d MB: download it to see it"},
 		"remote.chownNothing":       {es: "indicá un dueño o un grupo", en: "enter an owner or a group"},
 		"remote.chownBadName":       {es: "%q no es un nombre de usuario o grupo válido", en: "%q isn't a valid user or group name"},
 		"remote.commandSaid":        {es: "el servidor respondió: %s", en: "the server said: %s"},

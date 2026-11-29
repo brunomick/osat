@@ -494,9 +494,10 @@ func (a *App) SftpSudoSetOwner(id, p, owner, group, password string) error {
 func (a *App) SftpSudoChmod(id, p string, mode uint32, password string) error {
 	return a.mgr.SudoChmod(id, p, mode, password)
 }
-func (a *App) SftpCreateFile(id, p string) error         { return a.mgr.CreateFile(id, p) }
-func (a *App) SftpReadText(id, p string) (string, error) { return a.mgr.ReadText(id, p) }
-func (a *App) SftpWriteText(id, p, content string) error { return a.mgr.WriteText(id, p, content) }
+func (a *App) SftpCreateFile(id, p string) error          { return a.mgr.CreateFile(id, p) }
+func (a *App) SftpReadText(id, p string) (string, error)  { return a.mgr.ReadText(id, p) }
+func (a *App) SftpReadImage(id, p string) (string, error) { return a.mgr.ReadImage(id, p) }
+func (a *App) SftpWriteText(id, p, content string) error  { return a.mgr.WriteText(id, p, content) }
 
 // SftpSudoReadText y SftpSudoWriteText leen y guardan como root con sudo (ver internal/remote/sudo.go).
 // password vacío = la que se recuerda de esa conexión, si hay.
