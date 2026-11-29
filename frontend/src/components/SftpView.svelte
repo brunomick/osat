@@ -8,6 +8,7 @@
   import FileList from './FileList.svelte'
   import SftpSearch from './SftpSearch.svelte'
   import SyncDialog from './SyncDialog.svelte'
+  import PermissionsDialog from './PermissionsDialog.svelte'
   import { api, errorText, fmtSize, isServerGone, on, type FileEntry, type Listing, type SessionInfo } from '../lib/api'
   import { connectTab, CancelledError } from '../lib/connect'
   import { reconnect, type Reconnector } from '../lib/reconnect'
@@ -514,34 +515,11 @@
     }
   }
 
-  function modeToOctal(mode: string) {
-    const p = mode.slice(-9)
-    let out = ''
-    for (let i = 0; i < 9; i += 3) {
-      let n = 0
-      if (p[i] === 'r') n += 4
-      if (p[i + 1] === 'w') n += 2
-      if (/[xst]/.test(p[i + 2])) n += 1
-      out += n
-    }
-    return out
-  }
+  /** El archivo o carpeta del diálogo de Permisos (ver PermissionsDialog); null = cerrado. */
+  let permEntry: FileEntry | null = null
 
-  async function chmod(e: FileEntry) {
-    const v = await promptDialog({
-      title: tr('sftp.permissions'),
-      message: tr('sftp.chmodMsg', { name: e.name }),
-      value: modeToOctal(e.mode),
-      okText: tr('sftp.apply'),
-    })
-    if (!v || !sessionId) return
-    if (!/^[0-7]{3,4}$/.test(v)) return toast(tr('sftp.badMode'), 'error')
-    try {
-      await api.sftpChmod(sessionId, e.path, parseInt(v, 8))
-      refresh()
-    } catch (err) {
-      toast(errorText(err), 'error')
-    }
+  function chmod(e: FileEntry) {
+    permEntry = e
   }
 
   // ---------- Buscar ----------
@@ -1049,6 +1027,18 @@
 
 {#if syncOpen && sessionId}
   <SyncDialog {sessionId} {cwd} on:close={() => (syncOpen = false)} />
+{/if}
+
+{#if permEntry && sessionId}
+  <PermissionsDialog
+    {sessionId}
+    entry={permEntry}
+    on:close={() => (permEntry = null)}
+    on:done={() => {
+      permEntry = null
+      refresh()
+    }}
+  />
 {/if}
 
 <style>

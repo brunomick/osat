@@ -3,6 +3,10 @@ package i18n
 // Textos de internal/remote.
 func init() {
 	for k, v := range map[string]entry{
+		"remote.chownNothing":       {es: "indicá un dueño o un grupo", en: "enter an owner or a group"},
+		"remote.chownBadName":       {es: "%q no es un nombre de usuario o grupo válido", en: "%q isn't a valid user or group name"},
+		"remote.commandSaid":        {es: "el servidor respondió: %s", en: "the server said: %s"},
+		"remote.commandEnded":       {es: "el comando terminó con el código %d", en: "the command ended with code %d"},
 		"remote.proxyFailed":        {es: "no se pudo llegar por el proxy %s: %v", en: "couldn't get through the proxy %s: %v"},
 		"remote.proxyCommandFailed": {es: "no se pudo correr el ProxyCommand: %v", en: "couldn't run the ProxyCommand: %v"},
 		"remote.proxyCommandEnded":  {es: "el ProxyCommand terminó: %s", en: "the ProxyCommand ended: %s"},

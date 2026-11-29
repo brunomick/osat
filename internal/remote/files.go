@@ -204,7 +204,7 @@ func (m *Manager) Chmod(id, p string, mode uint32) error {
 	if err != nil {
 		return err
 	}
-	return cl.Chmod(p, os.FileMode(mode))
+	return chmodErr(cl.Chmod(p, os.FileMode(mode)))
 }
 
 // Remove borra archivos o carpetas (recursivo).

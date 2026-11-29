@@ -482,9 +482,21 @@ func (a *App) SftpExtract(id, archive string) (string, error) { return a.mgr.Ext
 
 func (a *App) SftpRemove(id string, paths []string) error { return a.mgr.Remove(id, paths) }
 func (a *App) SftpChmod(id, p string, mode uint32) error  { return a.mgr.Chmod(id, p, mode) }
-func (a *App) SftpCreateFile(id, p string) error          { return a.mgr.CreateFile(id, p) }
-func (a *App) SftpReadText(id, p string) (string, error)  { return a.mgr.ReadText(id, p) }
-func (a *App) SftpWriteText(id, p, content string) error  { return a.mgr.WriteText(id, p, content) }
+
+// Dueño y grupo, y chmod como root (ver internal/remote/owner.go).
+func (a *App) SftpOwnership(id, p string) (remote.Ownership, error) { return a.mgr.Ownership(id, p) }
+func (a *App) SftpSetOwner(id, p, owner, group string) error {
+	return a.mgr.SetOwner(id, p, owner, group)
+}
+func (a *App) SftpSudoSetOwner(id, p, owner, group, password string) error {
+	return a.mgr.SudoSetOwner(id, p, owner, group, password)
+}
+func (a *App) SftpSudoChmod(id, p string, mode uint32, password string) error {
+	return a.mgr.SudoChmod(id, p, mode, password)
+}
+func (a *App) SftpCreateFile(id, p string) error         { return a.mgr.CreateFile(id, p) }
+func (a *App) SftpReadText(id, p string) (string, error) { return a.mgr.ReadText(id, p) }
+func (a *App) SftpWriteText(id, p, content string) error { return a.mgr.WriteText(id, p, content) }
 
 // SftpSudoReadText y SftpSudoWriteText leen y guardan como root con sudo (ver internal/remote/sudo.go).
 // password vacío = la que se recuerda de esa conexión, si hay.
