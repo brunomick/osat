@@ -3,9 +3,6 @@
 package localterm
 
 import (
-	"os"
-	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 )
@@ -26,30 +23,6 @@ func TestShellsOfferTheUserShellFirst(t *testing.T) {
 	// Sin elegir ninguna (o con la de Windows guardada) se abre la del usuario.
 	if s, err := find(shells, DefaultID); err != nil || s.ID != "sh" {
 		t.Fatalf("find(DefaultID) = %+v, %v", s, err)
-	}
-}
-
-// En Flatpak, las shells son las del sistema (/run/host/etc/shells), que no se ven desde el sandbox: se
-// ofrecen aunque no estén en el runtime, como zsh.
-func TestShellsInFlatpakComeFromTheSystem(t *testing.T) {
-	shells := filepath.Join(t.TempDir(), "shells")
-	if err := os.WriteFile(shells, []byte("# /etc/shells\n/bin/sh\n/usr/bin/bash\n/usr/bin/zsh\n/usr/bin/tmux\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// Flatpak pone SHELL=/bin/sh en el sandbox: la del usuario sale de su línea en el /etc/passwd del sistema.
-	passwd := filepath.Join(t.TempDir(), "passwd")
-	if err := os.WriteFile(passwd, []byte("root:x:0:0::/root:/bin/bash\nana:x:1000:1000::/home/ana:/usr/bin/zsh\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("SHELL", "/bin/sh")
-	got := detectFrom(shells, loginShell(passwd, "ana"), true)
-	var ids []string
-	for _, s := range got {
-		ids = append(ids, s.ID+"="+s.path)
-	}
-	want := []string{"zsh=/usr/bin/zsh", "sh=/bin/sh", "bash=/usr/bin/bash"}
-	if !slices.Equal(ids, want) {
-		t.Fatalf("shells = %q, quería %q", ids, want)
 	}
 }
 

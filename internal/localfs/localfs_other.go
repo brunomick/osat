@@ -17,7 +17,6 @@ import (
 
 	"osat/internal/i18n"
 	"osat/internal/remote"
-	"osat/internal/sandbox"
 )
 
 const (
@@ -114,9 +113,12 @@ func trash(p string) error {
 }
 
 // trashDir es la papelera del usuario: $XDG_DATA_HOME/Trash (si es absoluta) o
-// $HOME/.local/share/Trash; en Flatpak, la del sistema (la que muestra el escritorio).
+// $HOME/.local/share/Trash.
 func trashDir() string {
-	return filepath.Join(sandbox.DataHome(), "Trash")
+	if d := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(d) {
+		return filepath.Join(d, "Trash")
+	}
+	return filepath.Join(Home(), ".local", "share", "Trash")
 }
 
 func opener() string {

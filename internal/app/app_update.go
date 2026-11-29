@@ -71,15 +71,13 @@ func (a *App) UpdateCheck(lang string, beta bool) (UpdateInfo, error) {
 	info := UpdateInfo{Current: cur, Latest: rel.Version, Beta: rel.Beta, Available: updater.Newer(rel.Version, cur), Notes: updater.NotesFor(rel.Body, lang), PageURL: rel.PageURL}
 	if _, err := updater.Detect(); err != nil {
 		info.Manual = err.Error()
-		// Instalado con el .deb, el .rpm o desde Flathub: el repositorio de osat y Flathub solo tienen las
-		// estables.
-		switch {
-		case errors.Is(err, updater.ErrSystemPackage) && rel.Beta:
-			info.Manual = i18n.T("update.systemPackageBeta")
-		case errors.Is(err, updater.ErrFlatpak) && rel.Beta:
-			info.Manual = i18n.T("update.flatpakBeta")
-		case errors.Is(err, updater.ErrSystemPackage), errors.Is(err, updater.ErrFlatpak):
-			info.System = true
+		// Instalado con el .deb o el .rpm: el repositorio de osat solo tiene las estables.
+		if errors.Is(err, updater.ErrSystemPackage) {
+			if rel.Beta {
+				info.Manual = i18n.T("update.systemPackageBeta")
+			} else {
+				info.System = true
+			}
 		}
 	} else {
 		info.CanApply = true

@@ -23,14 +23,6 @@ func init() {
 			es: "Las betas no llegan por las actualizaciones del sistema: bajá el .deb o el .rpm de la página de descargas.",
 			en: "Betas don't come with your system updates: download the .deb or .rpm from the downloads page.",
 		},
-		"update.flatpak": {
-			es: "osat se instaló desde Flathub: la versión nueva llega con las actualizaciones de la tienda de software (o con flatpak update).",
-			en: "osat was installed from Flathub: the new version comes with your software store's updates (or with flatpak update).",
-		},
-		"update.flatpakBeta": {
-			es: "Las betas no llegan por Flathub: para probarlas, instalá el .deb, el .rpm o el .tar.gz de la página de descargas.",
-			en: "Betas don't come through Flathub: to try them, install the .deb, .rpm or .tar.gz from the downloads page.",
-		},
 		"update.unsigned": {
 			es: "la versión %s no trae la firma de osat (%s), así que no se instala: bajala de la página de descargas.",
 			en: "version %s doesn't come with osat's signature (%s), so it won't be installed: download it from the downloads page.",

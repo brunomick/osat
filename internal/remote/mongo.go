@@ -24,7 +24,6 @@ import (
 	"osat/internal/localterm"
 	"osat/internal/mongouri"
 	"osat/internal/portfwd"
-	"osat/internal/sandbox"
 	"osat/internal/store"
 	"osat/internal/vpn"
 	"osat/internal/vt"
@@ -50,9 +49,6 @@ const mongoEarlyExit = 15 * time.Second
 // FindMongosh busca mongosh en el PATH y donde lo dejan sus instaladores (las
 // apps de macOS no heredan el PATH de la terminal). Variable para los tests.
 var FindMongosh = func() (string, error) {
-	if sandbox.Flatpak() {
-		return findMongoshHost()
-	}
 	if p, err := exec.LookPath("mongosh"); err == nil {
 		return p, nil
 	}
@@ -60,21 +56,6 @@ var FindMongosh = func() (string, error) {
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
 			return p, nil
 		}
-	}
-	return "", i18n.Err("mongo.noMongosh")
-}
-
-// findMongoshHost busca mongosh en el sistema cuando osat es un Flatpak: el /usr del sandbox es el del
-// runtime, así que se pregunta afuera (flatpak-spawn --host), que es donde después corre mongosh.
-func findMongoshHost() (string, error) {
-	script := "command -v mongosh && exit 0; for p in"
-	for _, p := range mongoshCandidates() {
-		script += " " + shellQuote(p)
-	}
-	script += `; do [ -x "$p" ] && echo "$p" && exit 0; done; exit 1`
-	out, err := sandbox.Host(exec.Command("/bin/sh", "-c", script)).Output()
-	if p := strings.TrimSpace(string(out)); err == nil && strings.HasPrefix(p, "/") {
-		return p, nil
 	}
 	return "", i18n.Err("mongo.noMongosh")
 }
@@ -158,15 +139,8 @@ func (m *Manager) OpenMongoShell(req ConnectRequest) (SessionInfo, error) {
 		u = u.WithOption("proxyHost", "127.0.0.1").WithOption("proxyPort", strconv.Itoa(ln.Port()))
 	}
 	// Los scripts de varias líneas que manda Claude Code se escriben acá y se
-	// cargan con load() (ver mongoScript). En Flatpak, en una carpeta que también ve el mongosh del sistema.
-	tmp := sandbox.TempDir()
-	if tmp != "" {
-		if err := os.MkdirAll(tmp, 0o700); err != nil {
-			undo()
-			return SessionInfo{}, err
-		}
-	}
-	scripts, err := os.MkdirTemp(tmp, "osat-mongosh-")
+	// cargan con load() (ver mongoScript).
+	scripts, err := os.MkdirTemp("", "osat-mongosh-")
 	if err != nil {
 		undo()
 		return SessionInfo{}, err

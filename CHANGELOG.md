@@ -4,6 +4,12 @@ Todos los cambios importantes de osat se anotan acá.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [Sin publicar]
+
+### Quitado
+
+- **El Flatpak**: osat no va a estar en Flathub. En Linux se instala con el `.deb`, el `.rpm`, el instalador de un comando o el `.tar.gz`.
+
 ## [1.3.2] - 2026-11-29
 
 ### Corregido

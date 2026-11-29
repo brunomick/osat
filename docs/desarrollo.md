@@ -191,14 +191,6 @@ gpg --armor --export-secret-keys > osat-repo-privada.asc   # → secreto OSAT_GP
 
 Sin aceleración gráfica (por ejemplo, en una máquina virtual sin 3D), los sitios web van lentos. No sirve `WEBKIT_DISABLE_DMABUF_RENDERER=1`: activa un camino de WebKitGTK con un error que cierra osat al navegar.
 
-### Flatpak (Flathub)
-
-osat se compila como Flatpak con `io.github.brunomick.osat` (manifiesto, ficha de la tienda, íconos y dependencias en `build/flatpak/`; cómo compilarlo y probarlo, en `build/flatpak/README.md`). Corre con acceso completo: cuando osat está en un Flatpak (`internal/sandbox`, que lo detecta por `/.flatpak-info`), la terminal de este equipo y el ProxyCommand se abren en el sistema con `flatpak-spawn --host` (la pty no es la terminal de control del lado del sandbox, así la toma la shell del sistema y andan Ctrl+C, Ctrl+Z, `sudo` y el cambio de tamaño), las shells salen del `/etc/shells` del sistema (`/run/host/etc/shells`), los datos siguen en `~/.config/osat` (los mismos que con el `.deb`) y el aviso de versión nueva dice que la trae la tienda (`updater.ErrFlatpak`). La sesión local de `mongosh` también corre en el sistema: osat lo busca allá, y los scripts de varias líneas van a `~/.cache/osat` (`sandbox.TempDir`), porque el `/tmp` del sandbox no es el del sistema.
-
-- **Cada versión estable** tiene que traer su `<release version="X.Y.Z" date="…">` con sus notas en `build/flatpak/io.github.brunomick.osat.metainfo.xml`: si falta, el workflow de release falla antes de compilar.
-- **Al publicar una estable**, el job `flathub` del workflow de release arma el manifiesto con el tag (`build/flatpak/flathub.sh`, que también regenera las dependencias de Go y npm) y le abre un PR al repo de osat en Flathub (`flathub/io.github.brunomick.osat`). Necesita el secreto `FLATHUB_TOKEN`, un token con permiso de escribir y abrir PRs en ese repo; sin él, no hace nada.
-- **Las dependencias** de `build/flatpak/` se regeneran con `go run ./build/flatpak/fuentes` cuando cambian `go.sum` o `frontend/package-lock.json` (solo hace falta para compilar a mano: el job `flathub` las regenera solo).
-
 ## Estructura
 
 ```

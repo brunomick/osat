@@ -23,7 +23,6 @@ import (
 	"github.com/zalando/go-keyring"
 
 	"osat/internal/i18n"
-	"osat/internal/sandbox"
 )
 
 const keyringService = "osat"
@@ -141,7 +140,7 @@ type Store struct {
 
 // ConfigDir devuelve (y crea) el directorio de configuración de osat.
 func ConfigDir() (string, error) {
-	base, err := sandbox.ConfigDir() // en Flatpak, la del sistema (no ~/.var/app)
+	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}

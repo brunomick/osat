@@ -20,8 +20,8 @@ export const whatsNewNotes = writable('')
 export async function checkForUpdates(manual: boolean) {
   try {
     const info = await api.updateCheck(get(locale), !!get(settings).general.betaUpdates)
-    // Instalado con el .deb, el .rpm o desde Flathub, el aviso lo da el sistema (o la tienda) cuando la
-    // versión ya está ahí; osat solo lo muestra si el usuario lo pidió.
+    // Instalado con el .deb o el .rpm, el aviso lo dan las actualizaciones del sistema cuando la versión ya
+    // está ahí; osat solo lo muestra si el usuario lo pidió.
     if (info.available && (manual || !info.system)) updateUi.set({ kind: 'available', info })
     else if (manual) toast(tr('update.upToDate', { version: info.current }), 'success')
   } catch (e) {
