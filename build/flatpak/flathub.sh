@@ -20,6 +20,8 @@ fi
 go run ./build/flatpak/fuentes
 mkdir -p "$out"
 cp build/flatpak/modules.txt build/flatpak/go-sources.json build/flatpak/npm-sources.json "$out/"
+# Solo x86_64, como los .deb y .rpm: npm-sources.json trae los binarios de esbuild y rollup de x64 y nada más.
+printf '{\n  "only-arches": ["x86_64"]\n}\n' > "$out/flathub.json"
 
 # La fuente "type: dir" (con su lista skip) pasa a ser el tag de osat en GitHub.
 awk -v tag="$tag" -v commit="$commit" '

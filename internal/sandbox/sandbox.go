@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 )
 
 // flatpakInfo existe en todo sandbox de Flatpak (variable para los tests).
@@ -39,6 +40,19 @@ func ConfigDir() (string, error) {
 	return home + "/.config", nil
 }
 
+// DataHome es la carpeta de datos del usuario ($XDG_DATA_HOME, o ~/.local/share), donde está su papelera. En
+// Flatpak, XDG_DATA_HOME apunta a ~/.var/app/<id>/data; acá vale la del sistema.
+func DataHome() string {
+	if Flatpak() {
+		if d := os.Getenv("HOST_XDG_DATA_HOME"); d != "" {
+			return d
+		}
+	} else if d := os.Getenv("XDG_DATA_HOME"); strings.HasPrefix(d, "/") { // absoluta
+		return d
+	}
+	return os.Getenv("HOME") + "/.local/share"
+}
+
 // HostPath da la ruta con la que se ve, desde acá, un archivo del sistema: en Flatpak, /etc/shells del
 // sistema es /run/host/etc/shells (el /etc del sandbox es el del runtime).
 func HostPath(p string) string {
@@ -58,15 +72,24 @@ func Host(cmd *exec.Cmd) *exec.Cmd {
 	if !Flatpak() {
 		return cmd
 	}
-	args := []string{"--host"}
+	// --watch-bus: si osat se cierra o mata a flatpak-spawn (SIGKILL no pasa al sistema), el programa del
+	// sistema termina igual, sin quedar colgado.
+	args := []string{"--host", "--watch-bus"}
 	if cmd.Dir != "" {
 		args = append(args, "--directory="+cmd.Dir)
 	}
+	// Las variables que agregó osat: lo que sigue al entorno del sandbox (append(os.Environ(), ...)), aunque
+	// el sandbox ya tenga el mismo valor (la shell del sistema no hereda el entorno de acá); si cmd.Env no
+	// empieza con ese entorno, las que no están en él.
 	env := os.Environ()
-	for _, kv := range cmd.Env {
-		if !slices.Contains(env, kv) {
-			args = append(args, "--env="+kv)
-		}
+	extra := cmd.Env
+	if len(cmd.Env) >= len(env) && slices.Equal(cmd.Env[:len(env)], env) {
+		extra = cmd.Env[len(env):]
+	} else {
+		extra = slices.DeleteFunc(slices.Clone(cmd.Env), func(kv string) bool { return slices.Contains(env, kv) })
+	}
+	for _, kv := range extra {
+		args = append(args, "--env="+kv)
 	}
 	args = append(args, cmd.Args...)
 	host := exec.Command("flatpak-spawn", args...)

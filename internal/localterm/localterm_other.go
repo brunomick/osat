@@ -5,6 +5,7 @@ package localterm
 import (
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -19,12 +20,37 @@ import (
 // detect ofrece primero la shell del usuario ($SHELL) y después las conocidas
 // de /etc/shells (bash, zsh, fish, sh) que estén instaladas, sin repetir.
 func detect() []Shell {
-	return detectFrom(sandbox.HostPath("/etc/shells"), sandbox.Flatpak())
+	if !sandbox.Flatpak() {
+		return detectFrom("/etc/shells", os.Getenv("SHELL"), false)
+	}
+	// Flatpak pone SHELL=/bin/sh en el sandbox: la del usuario es la de su línea en el /etc/passwd del sistema.
+	userShell := os.Getenv("SHELL")
+	if u, err := user.Current(); err == nil {
+		if s := loginShell(sandbox.HostPath("/etc/passwd"), u.Username); s != "" {
+			userShell = s
+		}
+	}
+	return detectFrom(sandbox.HostPath("/etc/shells"), userShell, true)
 }
 
-// detectFrom lee las shells de shellsFile. host: son las del sistema y se abren afuera del sandbox de
-// Flatpak, donde no se ven sus programas; se ofrecen sin comprobar que estén instaladas.
-func detectFrom(shellsFile string, host bool) []Shell {
+// loginShell es la shell de inicio de sesión de user en el archivo passwd (vacía si no está).
+func loginShell(passwd, user string) string {
+	b, err := os.ReadFile(passwd)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if f := strings.Split(line, ":"); len(f) == 7 && f[0] == user {
+			return strings.TrimSpace(f[6])
+		}
+	}
+	return ""
+}
+
+// detectFrom ofrece primero userShell y después las conocidas de shellsFile. host: son las del sistema y se
+// abren afuera del sandbox de Flatpak, donde no se ven sus programas; se ofrecen sin comprobar que estén
+// instaladas.
+func detectFrom(shellsFile, userShell string, host bool) []Shell {
 	installed := executable
 	if host {
 		installed = func(string) bool { return true }
@@ -40,7 +66,7 @@ func detectFrom(shellsFile string, host bool) []Shell {
 		// Como shell de inicio de sesión (-l), igual que la Terminal de macOS: lee ~/.profile.
 		out = append(out, Shell{ID: name, Name: name, path: p, args: []string{"-l"}})
 	}
-	add(os.Getenv("SHELL"))
+	add(userShell)
 	known := map[string]bool{"bash": true, "zsh": true, "fish": true, "sh": true}
 	if b, err := os.ReadFile(shellsFile); err == nil {
 		for _, line := range strings.Split(string(b), "\n") {

@@ -36,8 +36,13 @@ func TestShellsInFlatpakComeFromTheSystem(t *testing.T) {
 	if err := os.WriteFile(shells, []byte("# /etc/shells\n/bin/sh\n/usr/bin/bash\n/usr/bin/zsh\n/usr/bin/tmux\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SHELL", "/usr/bin/zsh")
-	got := detectFrom(shells, true)
+	// Flatpak pone SHELL=/bin/sh en el sandbox: la del usuario sale de su línea en el /etc/passwd del sistema.
+	passwd := filepath.Join(t.TempDir(), "passwd")
+	if err := os.WriteFile(passwd, []byte("root:x:0:0::/root:/bin/bash\nana:x:1000:1000::/home/ana:/usr/bin/zsh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", "/bin/sh")
+	got := detectFrom(shells, loginShell(passwd, "ana"), true)
 	var ids []string
 	for _, s := range got {
 		ids = append(ids, s.ID+"="+s.path)

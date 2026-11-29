@@ -39,12 +39,12 @@ func TestHostOutside(t *testing.T) {
 
 func TestHostInside(t *testing.T) {
 	inFlatpak(t)
-	t.Setenv("TERM", "dumb") // que TERM=xterm-256color no venga ya del entorno
+	t.Setenv("TERM", "xterm-256color") // aunque el sandbox ya la tenga: la shell del sistema no la hereda
 	cmd := exec.Command("/bin/bash", "-l")
 	cmd.Dir = "/home/ana"
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "PWD=/home/ana")
 	got := Host(cmd)
-	want := []string{"flatpak-spawn", "--host", "--directory=/home/ana", "--env=TERM=xterm-256color", "--env=PWD=/home/ana", "/bin/bash", "-l"}
+	want := []string{"flatpak-spawn", "--host", "--watch-bus", "--directory=/home/ana", "--env=TERM=xterm-256color", "--env=PWD=/home/ana", "/bin/bash", "-l"}
 	if !slices.Equal(got.Args, want) {
 		t.Fatalf("args = %q\nquería  %q", got.Args, want)
 	}
@@ -75,6 +75,30 @@ func TestConfigDirOutside(t *testing.T) {
 	want, _ := os.UserConfigDir()
 	if got, err := ConfigDir(); err != nil || got != want {
 		t.Fatalf("ConfigDir() = %q, %v; quería %q", got, err, want)
+	}
+}
+
+// La papelera y los datos del usuario son los del sistema, no ~/.var/app/<id>/data.
+func TestDataHome(t *testing.T) {
+	inFlatpak(t)
+	t.Setenv("HOME", "/home/ana")
+	t.Setenv("XDG_DATA_HOME", "/home/ana/.var/app/io.github.brunomick.osat/data")
+	t.Setenv("HOST_XDG_DATA_HOME", "")
+	if got := DataHome(); got != "/home/ana/.local/share" {
+		t.Fatalf("en Flatpak: %q", got)
+	}
+	t.Setenv("HOST_XDG_DATA_HOME", "/datos/share")
+	if got := DataHome(); got != "/datos/share" {
+		t.Fatalf("con HOST_XDG_DATA_HOME: %q", got)
+	}
+	outsideFlatpak(t)
+	t.Setenv("XDG_DATA_HOME", "/xdg/share")
+	if got := DataHome(); got != "/xdg/share" {
+		t.Fatalf("fuera de Flatpak con XDG_DATA_HOME: %q", got)
+	}
+	t.Setenv("XDG_DATA_HOME", "relativa")
+	if got := DataHome(); got != "/home/ana/.local/share" {
+		t.Fatalf("fuera de Flatpak, XDG_DATA_HOME relativa: %q", got)
 	}
 }
 

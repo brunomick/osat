@@ -60,7 +60,7 @@ func goSources() error {
 	defer os.RemoveAll(tmp)
 	vendor := filepath.Join(tmp, "vendor")
 	cmd := exec.Command("go", "mod", "vendor", "-o", vendor)
-	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod")
+	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=https://proxy.golang.org") // los .zip y sha256 del proxy, que es de donde los baja Flathub
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		return err
@@ -121,7 +121,7 @@ func escape(s string) string {
 
 func downloadZip(path, version string) (string, error) {
 	cmd := exec.Command("go", "mod", "download", "-json", path+"@"+version)
-	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod")
+	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=https://proxy.golang.org") // los .zip y sha256 del proxy, que es de donde los baja Flathub
 	b, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("go mod download %s@%s: %w", path, version, err)
