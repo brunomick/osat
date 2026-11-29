@@ -181,7 +181,7 @@ func TestSyncUpload(t *testing.T) {
 	}
 	info := runAll(t, m, p)
 	if info.Name != "Sincronización: 4 archivos" || info.Total != 9 || info.Done != 9 || info.Direction != "up" ||
-		info.Source != local || info.Target != "/srv/www" {
+		info.Source != wantLocal || info.Target != "/srv/www" {
 		t.Fatalf("transferencia: %+v", info)
 	}
 	if get(t, cl, "/srv/www/a.txt") != "hola" || get(t, cl, "/srv/www/sub/b.txt") != "chau!" {
