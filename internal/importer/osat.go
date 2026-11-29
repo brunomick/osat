@@ -36,6 +36,7 @@ func ScanOsat(path, password string, existing []store.Connection) (Result, []osa
 			Host: e.Host, Port: e.Port, User: e.User, Domain: e.Domain,
 			AuthType: e.AuthType, KeyPath: e.KeyPath, Jump: e.Jump,
 			ForwardAgent: e.ForwardAgent, InitialCommand: e.InitialCommand, Env: e.Env,
+			ProxyCommand: e.ProxyCommand, Proxy: e.Proxy, LegacyAlgos: e.LegacyAlgos,
 			Ref: i, HasSecret: e.Secret != "", HasKey: len(e.Key) > 0,
 		})
 	}

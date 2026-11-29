@@ -45,6 +45,9 @@ type Entry struct {
 	InitialCommand string            `json:"initialCommand,omitempty"`
 	Env            []string          `json:"env,omitempty"`
 	Pins           []store.PinnedDir `json:"pins,omitempty"`
+	ProxyCommand   string            `json:"proxyCommand,omitempty"`
+	Proxy          string            `json:"proxy,omitempty"`
+	LegacyAlgos    bool              `json:"legacyAlgorithms,omitempty"`
 	// Solo si se exportó con contraseñas y claves.
 	Secret  string `json:"secret,omitempty"`  // contraseña o passphrase de la clave
 	KeyName string `json:"keyName,omitempty"` // nombre del archivo de la clave (id_ed25519, server.ppk…)

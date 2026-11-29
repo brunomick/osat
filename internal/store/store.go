@@ -82,6 +82,14 @@ type Connection struct {
 	ForwardAgent   bool     `json:"forwardAgent,omitempty"`
 	InitialCommand string   `json:"initialCommand,omitempty"` // una línea, se escribe en el shell al abrir la terminal
 	Env            []string `json:"env,omitempty"`            // "NOMBRE=valor"
+	// Cómo llegar al servidor, como en OpenSSH (no se combinan entre sí ni con JumpID): ProxyCommand es un comando
+	// que abre la conexión (%h, %p y %r se reemplazan por host, puerto y usuario) y Proxy un proxy socks5://host:puerto
+	// o http://host:puerto (sin usuario ni contraseña).
+	ProxyCommand string `json:"proxyCommand,omitempty"`
+	Proxy        string `json:"proxy,omitempty"`
+	// Acepta también algoritmos viejos e inseguros (diffie-hellman-group1-sha1, ssh-rsa con SHA-1, aes-cbc…), para
+	// equipos que no tienen otros.
+	LegacyAlgorithms bool `json:"legacyAlgorithms,omitempty"`
 
 	// Barra lateral. Save no los pisa (el formulario no los manda): se cambian con PinDir, SetFavorite y compañía.
 	Pins     []PinnedDir `json:"pins,omitempty"` // carpetas fijadas del servidor
@@ -305,6 +313,7 @@ func validate(c *Connection) error {
 		c.AuthType = AuthPassword // VNC: solo contraseña (o ninguna)
 		c.KeyPath = ""
 		c.ForwardAgent, c.InitialCommand, c.Env = false, "", nil
+		c.ProxyCommand, c.Proxy, c.LegacyAlgorithms = "", "", false
 	case ProtoRDP:
 		if c.Port == 0 {
 			c.Port = 3389
@@ -315,6 +324,7 @@ func validate(c *Connection) error {
 		c.AuthType = AuthPassword // RDP: usuario + contraseña (el control maneja NLA)
 		c.KeyPath = ""
 		c.ForwardAgent, c.InitialCommand, c.Env = false, "", nil
+		c.ProxyCommand, c.Proxy, c.LegacyAlgorithms = "", "", false
 	default:
 		c.Protocol = ProtoSSH
 		c.Domain, c.Gateway = "", ""
@@ -333,6 +343,9 @@ func validate(c *Connection) error {
 			return err
 		}
 		c.Env = env
+		if err := validateRoute(c); err != nil {
+			return err
+		}
 	}
 	if c.Port < 1 || c.Port > 65535 {
 		return i18n.Err("app.invalidPort")

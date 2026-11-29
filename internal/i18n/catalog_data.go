@@ -3,6 +3,19 @@ package i18n
 // Textos de store, importer y osatfile.
 func init() {
 	for k, v := range map[string]entry{
+		"data.proxyFormat": {
+			es: "el proxy tiene que ser socks5://host:puerto o http://host:puerto",
+			en: "the proxy must be socks5://host:port or http://host:port",
+		},
+		"data.proxyNoCredentials": {
+			es: "el proxy no puede llevar usuario ni contraseña: osat no guarda secretos en la lista de conexiones",
+			en: "the proxy can't include a user or password: osat doesn't keep secrets in the connection list",
+		},
+		"data.proxyCommandOneLine": {es: "el ProxyCommand tiene que ser una sola línea", en: "the ProxyCommand must be a single line"},
+		"data.oneRoute": {
+			es: "elegí una sola forma de llegar al servidor: Proxy Jump, ProxyCommand o un proxy",
+			en: "pick only one way to reach the server: Proxy Jump, ProxyCommand or a proxy",
+		},
 		"data.theConnectionIsMissing":     {es: "falta la conexión", en: "the connection is missing"},
 		"data.invalidPortOnThisPc":        {es: "puerto de esta PC inválido (1 a 65535)", en: "invalid port on this PC (1 to 65535)"},
 		"data.aRemoteForwardCanT":         {es: "un reenvío remoto no puede ir a Kubernetes", en: "a remote forward can't go to Kubernetes"},

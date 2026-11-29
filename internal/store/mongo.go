@@ -22,6 +22,7 @@ func validateMongo(c *Connection) error {
 	c.AuthType, c.KeyPath = AuthPassword, ""
 	c.UseDefaultCreds = false // las credenciales por defecto son de los servidores, no de las bases
 	c.ForwardAgent, c.InitialCommand, c.Env = false, "", nil
+	c.ProxyCommand, c.Proxy, c.LegacyAlgorithms = "", "", false
 	c.Name = strings.TrimSpace(c.Name)
 	return nil
 }

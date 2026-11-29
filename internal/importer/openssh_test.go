@@ -42,6 +42,15 @@ Host legacy
 Host cadena
     ProxyJump admin@gw:2222,otro
 
+Host switch
+    HostName 10.0.0.2
+    KexAlgorithms +diffie-hellman-group1-sha1
+    ProxyCommand "C:/Program Files/ncat.exe" --proxy gw:1080 %h %p
+
+Host ambos
+    ProxyJump bastion
+    ProxyCommand nc %h %p
+
 Host *.prod !nope.prod
     User produser
     ForwardAgent yes
@@ -65,7 +74,7 @@ Host *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Items) != 7 {
+	if len(r.Items) != 9 {
 		t.Fatalf("items = %+v", r.Items)
 	}
 	web := byName(t, r.Items, "web")
@@ -85,8 +94,16 @@ Host *
 	if db.Host != "10.0.5.20" || db.Port != 2222 || db.User != "root" || db.AuthType != store.AuthAgent || !db.Exists || db.Jump != "bastion" {
 		t.Errorf("db = %+v", db)
 	}
-	if l := byName(t, r.Items, "legacy"); l.Host != "legacy.empresa.com" {
+	// El ProxyCommand se importa tal cual, con sus comillas; un Host que pide algoritmos viejos los activa.
+	if l := byName(t, r.Items, "legacy"); l.Host != "legacy.empresa.com" || l.ProxyCommand != "ssh -W %h:%p bastion" || l.LegacyAlgos {
 		t.Errorf("legacy = %+v", l)
+	}
+	if sw := byName(t, r.Items, "switch"); sw.ProxyCommand != `"C:/Program Files/ncat.exe" --proxy gw:1080 %h %p` || !sw.LegacyAlgos {
+		t.Errorf("switch = %+v", sw)
+	}
+	// Con ProxyJump y ProxyCommand, queda el salto (osat no combina los dos).
+	if a := byName(t, r.Items, "ambos"); a.Jump != "bastion" || a.ProxyCommand != "" {
+		t.Errorf("ambos = %+v", a)
 	}
 	// Comodín con negación: api.prod hereda de *.prod.
 	if api := byName(t, r.Items, "api.prod"); api.User != "produser" || api.Port != 2200 || api.Host != "api.prod" {
@@ -105,7 +122,7 @@ Host *
 	if c := byName(t, r.Items, "cadena"); c.Jump != "" {
 		t.Errorf("cadena = %+v", c)
 	}
-	want := []string{"cadena: usa ProxyJump admin@gw:2222,otro", "legacy: usa ProxyCommand", "Match host *"}
+	want := []string{"cadena: usa ProxyJump admin@gw:2222,otro", "ambos: tiene ProxyJump y ProxyCommand", "Match host *"}
 	all := strings.Join(r.Skipped, "\n")
 	for _, w := range want {
 		if !strings.Contains(all, w) {
@@ -137,5 +154,22 @@ func TestOpenSSHDefaults(t *testing.T) {
 	// Un archivo sin ningún Host da un error claro.
 	if _, err := Scan(OpenSSH, write(t, "vacio", []byte("# nada\n")), "", nil); err == nil {
 		t.Error("un config sin Host no dio error")
+	}
+}
+
+func TestHasLegacyAlgorithm(t *testing.T) {
+	for v, want := range map[string]bool{
+		"+diffie-hellman-group1-sha1": true,
+		"+ssh-rsa,ssh-dss":            true,
+		"^aes128-cbc":                 true,
+		"curve25519-sha256,ssh-rsa":   true,
+		"-ssh-rsa":                    false, // saca, no pide
+		"curve25519-sha256":           false,
+		"":                            false,
+		"+rsa-sha2-512,rsa-sha2-256":  false,
+	} {
+		if got := hasLegacyAlgorithm(v); got != want {
+			t.Errorf("hasLegacyAlgorithm(%q) = %v", v, got)
+		}
 	}
 }

@@ -28,7 +28,11 @@
   let forwardAgent = initial.forwardAgent ?? false
   let initialCommand = initial.initialCommand ?? ''
   let envText = (initial.env ?? []).join('\n') // una variable por línea
-  const advancedOpen = forwardAgent || !!initialCommand || !!envText.trim() // abierta si ya hay algo cargado
+  let proxy = initial.proxy ?? ''
+  let proxyCommand = initial.proxyCommand ?? ''
+  let legacyAlgorithms = initial.legacyAlgorithms ?? false
+  // abierta si ya hay algo cargado
+  const advancedOpen = forwardAgent || !!initialCommand || !!envText.trim() || !!proxy || !!proxyCommand || legacyAlgorithms
   let secret = ''
   let saveSecret = initial.id ? !!initial.hasSecret : true
   // Credenciales por defecto (Configuración): con la casilla se usan en vez del usuario y la contraseña propios.
@@ -46,6 +50,8 @@
   $: ownAuth = !useDefaults
   $: hasGateway = fields.gateway && !!gateway.trim()
   $: if (hasGateway) jumpId = ''
+  // Como en OpenSSH, se llega de una sola forma: salto, ProxyCommand o proxy.
+  $: hasProxy = protocol === 'ssh' && (!!proxy.trim() || !!proxyCommand.trim())
   $: groups = [...new Set([...$connections.map((c) => c.group), ...$groupPaths].filter(Boolean))]
 
   // Saltos posibles: las conexiones SSH, menos esta y las que ya saltan a través de esta (sería un ciclo).
@@ -108,6 +114,9 @@
         jumpId,
         color,
         forwardAgent: protocol === 'ssh' && forwardAgent,
+        proxy: protocol === 'ssh' ? proxy.trim() : '',
+        proxyCommand: protocol === 'ssh' ? proxyCommand.trim() : '',
+        legacyAlgorithms: protocol === 'ssh' && legacyAlgorithms,
         initialCommand: protocol === 'ssh' ? initialCommand : '',
         env: protocol === 'ssh' ? envText.split('\n').map((l) => l.trim()).filter(Boolean) : [],
         hasSecret: false,
@@ -296,7 +305,7 @@
 
     <label class="field">
       {$t('form.proxyJump')}
-      <select bind:value={jumpId} disabled={hasGateway}>
+      <select bind:value={jumpId} disabled={hasGateway || hasProxy}>
         <option value="">{$t('form.noJump')}</option>
         {#each jumpOptions as c}
           <option value={c.id}>{c.name}{c.group ? ` — ${c.group}` : ''}</option>
@@ -305,6 +314,8 @@
       <span class="muted small"
         >{hasGateway
           ? $t('form.jumpGatewayHelp')
+          : hasProxy
+            ? $t('form.jumpProxyHelp')
           : protocol === 'vnc'
             ? $t('form.jumpHelpVnc')
             : protocol === 'mongo'
@@ -324,6 +335,21 @@
           <p class="muted small warn">
             {$t('form.forwardAgentWarn')}
           </p>
+          <label class="field">
+            {$t('form.proxy')}
+            <input class="mono" bind:value={proxy} placeholder="socks5://127.0.0.1:1080" disabled={!!jumpId || !!proxyCommand.trim()} spellcheck="false" />
+            <span class="muted small">{$t('form.proxyHelp')}</span>
+          </label>
+          <label class="field">
+            {$t('form.proxyCommand')}
+            <input class="mono" bind:value={proxyCommand} placeholder="ssh -W %h:%p bastion" disabled={!!jumpId || !!proxy.trim()} spellcheck="false" />
+            <span class="muted small">{$t('form.proxyCommandHelp')}</span>
+          </label>
+          <label class="check">
+            <input type="checkbox" bind:checked={legacyAlgorithms} />
+            {$t('form.legacyAlgorithms')}
+          </label>
+          <p class="muted small warn">{$t('form.legacyAlgorithmsWarn')}</p>
           <label class="field">
             {$t('form.initialCommand')}
             <input class="mono" bind:value={initialCommand} placeholder="cd /var/www && ls" />

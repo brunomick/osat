@@ -55,6 +55,9 @@ type Item struct {
 	ForwardAgent   bool     `json:"forwardAgent,omitempty"`
 	InitialCommand string   `json:"initialCommand,omitempty"`
 	Env            []string `json:"env,omitempty"`
+	ProxyCommand   string   `json:"proxyCommand,omitempty"`
+	LegacyAlgos    bool     `json:"legacyAlgorithms,omitempty"`
+	Proxy          string   `json:"proxy,omitempty"`
 	// Nombre de la conexión a través de la cual se llega (ProxyJump): al
 	// importar se busca entre las importadas y, si no, entre las existentes.
 	Jump string `json:"jump,omitempty"`

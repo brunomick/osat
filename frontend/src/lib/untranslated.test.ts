@@ -20,7 +20,7 @@ const EXCEPTIONS = new Set([
   'OPEN SERVER ADMINISTRATION TOOL', 'All your connections in one app.', 'Copyright (C) 2026 Bruno Mick', 'Open source software under GPL-3.0.',
 ])
 // Atajos, nombres de teclas, rutas y comandos de ejemplo.
-const EXCEPTION_PATTERNS = [/^(Ctrl|Alt|Shift)\b/, /^(Escape|Esc|Enter|Tab|Home|End|Backspace|Delete|Arrow\w+|Key\w)$/, /^(~|\.|\/)/, /^(curl|cd|EDITOR=|Web\/Nginx|localhost:)/]
+const EXCEPTION_PATTERNS = [/^(Ctrl|Alt|Shift)\b/, /^(Escape|Esc|Enter|Tab|Home|End|Backspace|Delete|Arrow\w+|Key\w)$/, /^(~|\.|\/)/, /^(curl|cd|EDITOR=|Web\/Nginx|localhost:|socks5:\/\/|ssh )/]
 const usedExceptions = new Set<string>()
 const isException = (s: string) => {
   if (EXCEPTIONS.has(s)) return usedExceptions.add(s) && true

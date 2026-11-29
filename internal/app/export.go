@@ -114,6 +114,7 @@ func (a *App) exportEntries(ids []string, withSecrets bool) ([]osatfile.Entry, e
 			User: c.User, Domain: c.Domain, Gateway: c.Gateway, AuthType: c.AuthType, KeyPath: c.KeyPath, Color: c.Color,
 			Jump: names[c.JumpID], ForwardAgent: c.ForwardAgent, InitialCommand: c.InitialCommand, Env: c.Env, Pins: c.Pins,
 			UseDefaultCreds: c.UseDefaultCreds,
+			ProxyCommand:    c.ProxyCommand, Proxy: c.Proxy, LegacyAlgos: c.LegacyAlgorithms,
 		}
 		if withSecrets {
 			if c.HasSecret {
@@ -210,6 +211,7 @@ func (a *App) ImportOsat(items []importer.Item) (int, error) {
 			AuthType: e.AuthType, KeyPath: keyPath, Color: e.Color,
 			ForwardAgent: e.ForwardAgent, InitialCommand: e.InitialCommand, Env: e.Env, Pins: e.Pins,
 			UseDefaultCreds: e.UseDefaultCreds,
+			ProxyCommand:    e.ProxyCommand, Proxy: e.Proxy, LegacyAlgorithms: e.LegacyAlgos,
 		}, Secret: e.Secret})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", it.Name, err))

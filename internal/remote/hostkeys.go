@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -17,10 +18,13 @@ import (
 	"osat/internal/i18n"
 )
 
-// HostKeys gestiona el archivo known_hosts propio de osat.
+// HostKeys gestiona el archivo known_hosts propio de osat. También lee, sin escribirlo nunca, el known_hosts de
+// OpenSSH de esta PC (~/.ssh/known_hosts): un servidor en el que ya confiaste con ssh no vuelve a preguntar, y si
+// su clave cambió, osat avisa como ssh.
 type HostKeys struct {
 	mu      sync.Mutex
 	path    string
+	system  string                   // el known_hosts de OpenSSH ("" = no se usa)
 	pending map[string]ssh.PublicKey // clave vista pero aún no aceptada, por host:port
 }
 
@@ -30,15 +34,40 @@ func NewHostKeys(path string) (*HostKeys, error) {
 		return nil, err
 	}
 	f.Close()
-	return &HostKeys{path: path, pending: map[string]ssh.PublicKey{}}, nil
+	return &HostKeys{path: path, system: systemKnownHosts(), pending: map[string]ssh.PublicKey{}}, nil
+}
+
+// systemKnownHosts es el known_hosts de OpenSSH de esta PC. Una variable para que las pruebas no dependan del de
+// quien las corre (ver main_test.go).
+var systemKnownHosts = func() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".ssh", "known_hosts")
+}
+
+// db arma el verificador con el known_hosts de osat y, si está y se puede leer, el de OpenSSH. Si el de OpenSSH
+// tiene algo que no se entiende, se sigue solo con el de osat: un archivo ajeno no puede impedir conectar.
+func (h *HostKeys) db() (ssh.HostKeyCallback, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.system != "" {
+		if _, err := os.Stat(h.system); err == nil {
+			cb, err := knownhosts.New(h.path, h.system)
+			if err == nil {
+				return cb, nil
+			}
+			slog.Warn("no se pudo leer el known_hosts de OpenSSH: se usa solo el de osat", "path", h.system, "err", err)
+		}
+	}
+	return knownhosts.New(h.path)
 }
 
 // Callback devuelve un HostKeyCallback que valida contra known_hosts y, si la
 // clave es desconocida o distinta, devuelve un *Error estructurado.
 func (h *HostKeys) Callback() (ssh.HostKeyCallback, error) {
-	h.mu.Lock()
-	cb, err := knownhosts.New(h.path)
-	h.mu.Unlock()
+	cb, err := h.db()
 	if err != nil {
 		return nil, err
 	}
@@ -87,9 +116,7 @@ var (
 // (si no, un servidor con varias claves podría mandar otra y saltaría una
 // falsa alerta de MITM). nil = usar los valores por defecto de x/crypto.
 func (h *HostKeys) Algorithms(hostport string) []string {
-	h.mu.Lock()
-	cb, err := knownhosts.New(h.path)
-	h.mu.Unlock()
+	cb, err := h.db()
 	if err != nil {
 		return preferredHostKeyAlgos
 	}

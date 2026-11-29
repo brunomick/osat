@@ -336,6 +336,7 @@ func (a *App) ImportConnections(items []importer.Item) (int, error) {
 			Host: it.Host, Port: it.Port, User: it.User, Domain: it.Domain, Gateway: it.Gateway,
 			AuthType: it.AuthType, KeyPath: it.KeyPath,
 			ForwardAgent: it.ForwardAgent, InitialCommand: it.InitialCommand, Env: it.Env,
+			ProxyCommand: it.ProxyCommand, Proxy: it.Proxy, LegacyAlgorithms: it.LegacyAlgos,
 		}, Secret: secret})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", it.Name, err))

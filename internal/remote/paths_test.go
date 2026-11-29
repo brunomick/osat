@@ -87,7 +87,7 @@ func TestDialHandshakeTimeout(t *testing.T) {
 
 	cfg := &ssh.ClientConfig{User: "x", HostKeyCallback: ssh.InsecureIgnoreHostKey()}
 	start := time.Now()
-	_, err = dialWithDeadline(ln.Addr().String(), cfg, nil, nil)
+	_, err = dialWithDeadline(ln.Addr().String(), cfg, nil, nil, func() (net.Conn, error) { return net.Dial("tcp", ln.Addr().String()) })
 	if err == nil {
 		t.Fatal("esperaba error de timeout")
 	}

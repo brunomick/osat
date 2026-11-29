@@ -37,6 +37,12 @@ export interface Connection {
   initialCommand?: string
   /** Solo SSH: variables de entorno "NOMBRE=valor". */
   env?: string[]
+  /** Solo SSH: comando que abre la conexión, como el ProxyCommand de OpenSSH (%h, %p, %r). */
+  proxyCommand?: string
+  /** Solo SSH: proxy socks5://host:puerto o http://host:puerto. Salto, ProxyCommand y proxy no se combinan. */
+  proxy?: string
+  /** Solo SSH: acepta también algoritmos viejos e inseguros (para equipos que no tienen otros). */
+  legacyAlgorithms?: boolean
   /** Carpetas del servidor fijadas en la barra lateral. */
   pins?: PinnedDir[]
   favorite?: boolean

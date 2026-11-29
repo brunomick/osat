@@ -197,7 +197,7 @@ func TestJumpHandshakeTimeout(t *testing.T) {
 	handshakeTimeout = 300 * time.Millisecond
 	defer func() { handshakeTimeout = prev }()
 	start := time.Now()
-	_, err = dialWithDeadline(ln.Addr().String(), &ssh.ClientConfig{User: "x", HostKeyCallback: ssh.InsecureIgnoreHostKey()}, nil, via)
+	_, err = dialWithDeadline(ln.Addr().String(), &ssh.ClientConfig{User: "x", HostKeyCallback: ssh.InsecureIgnoreHostKey()}, nil, via, nil)
 	if err == nil {
 		t.Fatal("esperaba error de timeout")
 	}

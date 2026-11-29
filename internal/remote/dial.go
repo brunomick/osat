@@ -20,7 +20,6 @@ import (
 	"osat/internal/i18n"
 	"osat/internal/keyfile"
 	"osat/internal/store"
-	"osat/internal/vpn"
 )
 
 const dialTimeout = 15 * time.Second
@@ -211,7 +210,11 @@ func Dial(c store.Connection, secret string, hk *HostKeys, prompt Prompter, via 
 		HostKeyAlgorithms: hk.Algorithms(addr),
 		Timeout:           dialTimeout,
 	}
-	client, err := dialWithDeadline(addr, cfg, clock, via)
+	if c.LegacyAlgorithms {
+		withLegacyAlgorithms(cfg)
+	}
+	open := func() (net.Conn, error) { return openRoute(c, addr) }
+	client, err := dialWithDeadline(addr, cfg, clock, via, open)
 	if err != nil {
 		var ke *Error
 		if errors.As(err, &ke) {
@@ -235,8 +238,8 @@ func Dial(c store.Connection, secret string, hk *HostKeys, prompt Prompter, via 
 // dialWithDeadline es como ssh.Dial, pero cfg.Timeout de ssh.Dial solo cubre
 // el connect TCP: un servidor que acepta y nunca responde colgaría el
 // handshake para siempre. Acá el deadline cubre handshake + autenticación.
-// Con via, la conexión TCP sale de ese servidor (ProxyJump).
-func dialWithDeadline(addr string, cfg *ssh.ClientConfig, clock *handshakeClock, via *ssh.Client) (*ssh.Client, error) {
+// Con via, la conexión TCP sale de ese servidor (ProxyJump); si no, la abre open (directo, ProxyCommand o proxy).
+func dialWithDeadline(addr string, cfg *ssh.ClientConfig, clock *handshakeClock, via *ssh.Client, open func() (net.Conn, error)) (*ssh.Client, error) {
 	var conn net.Conn
 	var err error
 	if via != nil {
@@ -244,7 +247,7 @@ func dialWithDeadline(addr string, cfg *ssh.ClientConfig, clock *handshakeClock,
 		conn, err = via.DialContext(ctx, "tcp", addr)
 		cancel()
 	} else {
-		conn, err = vpn.DialTimeout("tcp", addr, dialTimeout)
+		conn, err = open()
 	}
 	if err != nil {
 		return nil, err
@@ -331,4 +334,18 @@ func keepAlive(c *ssh.Client) {
 			}
 		}
 	}
+}
+
+// withLegacyAlgorithms agrega a cfg los algoritmos viejos e inseguros que x/crypto sabe hablar (Connection.
+// LegacyAlgorithms), después de los de siempre: con un servidor moderno se sigue eligiendo uno seguro.
+func withLegacyAlgorithms(cfg *ssh.ClientConfig) {
+	ok, old := ssh.SupportedAlgorithms(), ssh.InsecureAlgorithms()
+	cfg.KeyExchanges = append(ok.KeyExchanges, old.KeyExchanges...)
+	cfg.Ciphers = append(ok.Ciphers, old.Ciphers...)
+	cfg.MACs = append(ok.MACs, old.MACs...)
+	host := cfg.HostKeyAlgorithms
+	if len(host) == 0 {
+		host = preferredHostKeyAlgos
+	}
+	cfg.HostKeyAlgorithms = append(append([]string(nil), host...), old.HostKeys...)
 }

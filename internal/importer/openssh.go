@@ -81,6 +81,10 @@ func readSSHConfig(path, dir string, depth int, blocks *[]sshBlock) error {
 					}
 				}
 			}
+		case "proxycommand":
+			// Va a la shell tal cual, con sus comillas (como en ssh): no se separa en argumentos.
+			cur := &(*blocks)[len(*blocks)-1]
+			cur.opts = append(cur.opts, [2]string{key, sshRawValue(sc.Text())})
 		default:
 			cur := &(*blocks)[len(*blocks)-1]
 			cur.opts = append(cur.opts, [2]string{key, strings.Join(args, " ")})
@@ -147,7 +151,15 @@ func opensshItems(blocks []sshBlock) ([]Item, []string) {
 				skipped = append(skipped, fmt.Sprintf("%s: usa ProxyJump %s (osat solo enlaza un salto a otro Host: se importa sin salto, configuralo en la conexión)", alias, v))
 			}
 			if v := vals["proxycommand"]; v != "" && !strings.EqualFold(v, "none") {
-				skipped = append(skipped, fmt.Sprintf("%s: usa ProxyCommand %s (osat no lo soporta: se importa sin él, puede no conectar)", alias, v))
+				if it.Jump != "" {
+					skipped = append(skipped, fmt.Sprintf("%s: tiene ProxyJump y ProxyCommand (osat usa solo el salto)", alias))
+				} else {
+					it.ProxyCommand = v
+				}
+			}
+			// Un Host que pide algoritmos viejos (KexAlgorithms +diffie-hellman-group1-sha1, HostKeyAlgorithms +ssh-rsa…).
+			for _, k := range []string{"kexalgorithms", "hostkeyalgorithms", "pubkeyacceptedalgorithms", "ciphers", "macs"} {
+				it.LegacyAlgos = it.LegacyAlgos || hasLegacyAlgorithm(vals[k])
 			}
 			items = append(items, it)
 		}
@@ -189,6 +201,37 @@ func sshFields(line string) (string, []string) {
 		rest = strings.TrimLeft(rest, " \t")
 	}
 	return key, args
+}
+
+// sshRawValue devuelve el valor de una línea "Clave valor" o "Clave=valor" tal cual, con sus comillas.
+func sshRawValue(line string) string {
+	line = strings.TrimSpace(line)
+	i := strings.IndexAny(line, " \t=")
+	if i < 0 {
+		return ""
+	}
+	rest := strings.TrimLeft(line[i:], " \t")
+	return strings.TrimSpace(strings.TrimPrefix(rest, "="))
+}
+
+// legacyAlgorithms son los algoritmos viejos que, si un Host los pide, hacen falta para conectar (ver
+// Connection.LegacyAlgorithms).
+var legacyAlgorithms = []string{"diffie-hellman-group1-sha1", "diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1",
+	"ssh-rsa", "ssh-dss", "3des-cbc", "aes128-cbc", "aes192-cbc", "aes256-cbc", "hmac-sha1-96", "hmac-md5"}
+
+// hasLegacyAlgorithm dice si una lista de algoritmos del config ("+ssh-rsa,ssh-dss", "-…") agrega o pide alguno viejo.
+func hasLegacyAlgorithm(v string) bool {
+	if v == "" || strings.HasPrefix(v, "-") { // "-x,y" saca algoritmos: no pide ninguno
+		return false
+	}
+	for _, a := range strings.Split(strings.TrimLeft(v, "+^"), ",") {
+		for _, l := range legacyAlgorithms {
+			if strings.EqualFold(strings.TrimSpace(a), l) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // sshHostMatches: el nombre coincide con algún patrón de la lista y con
