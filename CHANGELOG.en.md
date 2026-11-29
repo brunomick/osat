@@ -4,6 +4,12 @@ The important changes in osat, in English. Versions before 0.4.0 are only in the
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **osat as a Flatpak**, to reach Flathub and Linux software stores (GNOME Software, Discover). The terminal of this computer and the ProxyCommand open on your system, with your programs, and your connections are the same as with the `.deb` or `.rpm`. Updates come through the store.
+
 ## [1.3.0] - 2026-11-29
 
 It brings everything in the 1.3.0-beta.1 beta (proxy and ProxyCommand, OpenSSH `known_hosts`, legacy algorithms, SSH key generation, permissions and image preview in the file browser, signed updates) and also:
