@@ -4,6 +4,13 @@ The important changes in osat, in English. Versions before 0.4.0 are only in the
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.2] - 2026-11-29
+
+### Fixed
+
+- **mongosh in the Flatpak**: osat looks for it on your system (it used to say it wasn't installed), and the multi-line scripts Claude sends arrive fine.
+- **Installed with the `.deb`, the `.rpm` or from Flathub, osat no longer announces a new version when it opens**: your system updates or the store tell you, once the version is there. *Check for updates* in *Settings* still says if there is one.
+
 ## [1.3.1] - 2026-11-29
 
 ### Added

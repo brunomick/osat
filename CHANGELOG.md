@@ -4,6 +4,13 @@ Todos los cambios importantes de osat se anotan acá.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [1.3.2] - 2026-11-29
+
+### Corregido
+
+- **mongosh en el Flatpak**: osat lo busca en tu sistema (antes decía que no estaba instalado), y los scripts de varias líneas que manda Claude llegan bien.
+- **Instalado con el `.deb`, el `.rpm` o desde Flathub, osat ya no avisa de una versión nueva al abrirse**: el aviso lo dan las actualizaciones del sistema o la tienda, cuando la versión ya está. *Buscar actualizaciones* en *Configuración* sigue diciendo si hay una.
+
 ## [1.3.1] - 2026-11-29
 
 ### Agregado
