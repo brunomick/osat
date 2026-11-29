@@ -53,6 +53,12 @@ Download the file for your system from the **[latest release](https://github.com
 | **Linux**: Fedora, openSUSE | `…-linux-x64.rpm` | `sudo rpm --import https://brunomick.github.io/osat/osat.asc`, then `sudo dnf install ./osat-*.rpm` (or `sudo zypper install ./osat-*.rpm`). It adds osat's repository: new versions come with your system updates. |
 | **Linux**: other distributions | `…-linux-x64.tar.gz` | Install WebKitGTK 4.1 (on Debian and Ubuntu, `sudo apt install libwebkit2gtk-4.1-0`), then `tar xzf osat-*.tar.gz && sh osat-linux/instalar.sh`. No `sudo` needed for osat itself; it shows up in your applications menu and updates itself. |
 
+**On Windows, from PowerShell**, one command downloads the installer of the latest version, checks it against the release and installs osat for your user (no administrator needed):
+
+```powershell
+irm https://brunomick.github.io/osat/install.ps1 | iex
+```
+
 **On Linux, one command does it all** (any distribution): it picks the right package for yours, installs it with apt, dnf or zypper, and adds osat's repository. On other distributions it installs the `.tar.gz` for your user.
 
 ```bash

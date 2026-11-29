@@ -113,6 +113,7 @@ kbd { font: 500 12px var(--font); border: 1px solid var(--steel); background: va
 .platform h3 { font-size: 17px; }
 .platform p { color: var(--mist); font-size: 13.5px; margin-top: 10px; }
 .platform code, .feature code, .card code { font: inherit; color: var(--paper); }
+.platform code { overflow-wrap: anywhere; } /* the install commands: one long word that would widen the grid */
 
 .final { text-align: center; padding: 140px 0 120px; }
 .final h2 { margin-top: 0; }
@@ -319,10 +320,12 @@ footer a { text-decoration: none; color: var(--paper); }
       <div class="platform">
         <h3>Windows</h3>
         <p><span lang="en">Windows 10 and 11. Passwords in Credential Manager. Local PowerShell, cmd, WSL and Git Bash terminals.</span><span lang="es">Windows 10 y 11. Contraseñas en el Administrador de credenciales. Terminales locales de PowerShell, cmd, WSL y Git Bash.</span></p>
+        <p><span lang="en">Install from PowerShell:</span><span lang="es">Instalalo desde PowerShell:</span> <code>irm https://brunomick.github.io/osat/install.ps1 | iex</code></p>
       </div>
       <div class="platform">
         <h3>Linux</h3>
         <p><span lang="en">GTK 3 and WebKitGTK 4.1. Passwords in the Secret Service (GNOME Keyring, KWallet). Your login shell next to the servers.</span><span lang="es">GTK 3 y WebKitGTK 4.1. Contraseñas en el Secret Service (GNOME Keyring, KWallet). Tu shell al lado de los servidores.</span></p>
+        <p><span lang="en">Install from a terminal:</span><span lang="es">Instalalo desde una terminal:</span> <code>curl -fsSL https://brunomick.github.io/osat/install.sh | sh</code></p>
       </div>
       <div class="platform">
         <h3>macOS</h3>
