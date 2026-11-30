@@ -79,6 +79,7 @@ En macOS, `Cmd` hace de `Ctrl` (salvo `Ctrl+Tab`), y en la terminal también and
 | `Ctrl+Shift+W` | Cerrar pestaña (también clic con la rueda) |
 | `Ctrl+Shift+B` | Ocultar / mostrar la barra lateral (`Ctrl+B` a secas no se usa: es el prefijo de tmux) |
 | `Ctrl+,` | Abrir los ajustes (también el engranaje de la barra lateral) |
+| `F11` | Pantalla completa / volver (en macOS, `Ctrl+Cmd+F`). Es de osat aunque el foco esté en un escritorio remoto: en Windows la toma un gancho de teclado (`internal/fullkey`) para que ande también en el RDP nativo y en los sitios |
 | `Menú` / `Shift+F10` | Menú contextual de la fila o pestaña enfocada |
 | Flechas | Recorrer la barra lateral (derecha e izquierda abren y pliegan grupos), las pestañas y los menús |
 | `Ctrl +` / `Ctrl -` / `Ctrl 0` | Zoom de la terminal (solo de esa terminal; `Ctrl 0` vuelve al tamaño de los ajustes) |

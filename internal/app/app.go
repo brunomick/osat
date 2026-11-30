@@ -22,6 +22,7 @@ import (
 	"osat/internal/applock"
 	"osat/internal/applog"
 	"osat/internal/browser"
+	"osat/internal/fullkey"
 	"osat/internal/i18n"
 	"osat/internal/importer"
 	"osat/internal/keyfile"
@@ -56,6 +57,8 @@ type App struct {
 	bridge *bridgeState // puente con Claude Code (bridge.go)
 	osat   osatPending  // .osat abierto para importar (export.go)
 	feLog  frontendLog  // errores de JavaScript que llegan al log (frontendlog.go)
+
+	stopFullkey func() // saca el gancho de F11 (internal/fullkey)
 
 	settingsMu sync.Mutex
 	settings   settings.Settings // ajustes en uso (settings.json)
@@ -118,10 +121,14 @@ func Shutdown(a *App, ctx context.Context) { a.shutdown(ctx) }
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.stopFullkey = fullkey.Start(a.ToggleFullscreen)
 	go a.vpnAutoStart() // en segundo plano: buscar el servidor de la VPN puede tardar
 	go cleanOldClipTemp()
 }
 func (a *App) shutdown(ctx context.Context) {
+	if a.stopFullkey != nil {
+		a.stopFullkey()
+	}
 	a.bridge.srv.Stop()
 	a.closeBrowser()
 	a.closeRdpNative()
@@ -131,6 +138,19 @@ func (a *App) shutdown(ctx context.Context) {
 	cleanClipTemp() // después de cortar las subidas que las usaban
 	a.feLog.flush()
 	slog.Info("cierre")
+}
+
+// ToggleFullscreen pone la ventana en pantalla completa o la saca. La llaman F11 (el gancho de Windows o
+// el frontend en Linux) y Ctrl+Cmd+F en macOS.
+func (a *App) ToggleFullscreen() {
+	if a.ctx == nil {
+		return
+	}
+	if runtime.WindowIsFullscreen(a.ctx) {
+		runtime.WindowUnfullscreen(a.ctx)
+	} else {
+		runtime.WindowFullscreen(a.ctx)
+	}
 }
 
 // ---------- Ajustes ----------

@@ -781,6 +781,7 @@ export const api = {
   /** Fondo (y, en Windows, tema) de la ventana: 'dark' o 'light' ya resueltos. */
   setWindowTheme: (theme: string): Promise<void> => app().SetWindowTheme(theme),
   setLanguage: (lang: string): Promise<void> => app().SetLanguage(lang),
+  toggleFullscreen: (): Promise<void> => app().ToggleFullscreen(),
   settingsDefaults: (): Promise<Settings> => app().SettingsDefaults(),
   /** Manda un error de JavaScript que nadie atrapó al log de osat (Go lo limita a 50 por minuto). */
   logFrontendError: (message: string, stack: string): Promise<void> => app().LogFrontendError(message, stack),

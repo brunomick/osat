@@ -42,6 +42,7 @@
   import { lockNow, lockState, locked, refreshLock, untilUnlocked } from './lib/lock'
   import { refreshVpn } from './lib/vpn'
   import { isAndroid, keys, platform } from './lib/platform'
+  import { fullscreen, isFullscreenKey, syncFullscreen } from './lib/fullscreen'
   import { backFrom, mobileScreen } from './lib/mobile'
   import MobileHome from './components/mobile/MobileHome.svelte'
   import MobileSessions from './components/mobile/MobileSessions.svelte'
@@ -232,6 +233,13 @@
     // Atajos globales (fase de captura para que xterm no se los coma).
     const onKey = (e: KeyboardEvent) => {
       if ($locked) return // bloqueado: ningún atajo (LockScreen frena el resto de las teclas)
+      // Pantalla completa: es de osat aunque el foco esté en un escritorio remoto.
+      if (isFullscreenKey(e, platform)) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat) api.toggleFullscreen()
+        return
+      }
       // Con el foco en un escritorio remoto las combinaciones son del servidor (como en mstsc).
       if (document.activeElement?.tagName === 'IRON-REMOTE-DESKTOP' || document.activeElement?.closest('.vnc-screen')) return
       const mod = e.ctrlKey || e.metaKey
@@ -260,8 +268,11 @@
       e.stopPropagation()
     }
     window.addEventListener('keydown', onKey, true)
+    syncFullscreen()
+    window.addEventListener('resize', syncFullscreen)
 
     return () => {
+      window.removeEventListener('resize', syncFullscreen)
       stopIdle?.()
       off()
       offUnshared()
@@ -334,7 +345,7 @@
 </script>
 
 <div class="app" class:android>
-  {#if !android}
+  {#if !android && !$fullscreen}
     <TitleBar />
   {/if}
   <div class="shell" style="--sidebar-w: {$sidebarOpen ? sidebarWidth : 43}px; --resizer-w: {$sidebarOpen ? 4 : 0}px">

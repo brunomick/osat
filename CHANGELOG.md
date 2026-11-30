@@ -6,6 +6,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Agregado
+
+- **Pantalla completa**: `F11` pone osat en pantalla completa y otro `F11` lo vuelve a la ventana (en macOS, `Ctrl+Cmd+F`). Anda también con el foco en un escritorio remoto o en un sitio web.
+
 ### Quitado
 
 - **El Flatpak**: osat no va a estar en Flathub. En Linux se instala con el `.deb`, el `.rpm`, el instalador de un comando o el `.tar.gz`.

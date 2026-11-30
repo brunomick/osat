@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Full screen**: `F11` puts osat in full screen and another `F11` brings back the window (on macOS, `Ctrl+Cmd+F`). It also works with the focus on a remote desktop or a website.
+
 ### Removed
 
 - **The Flatpak**: osat won't be on Flathub. On Linux it installs with the `.deb`, the `.rpm`, the one-command installer or the `.tar.gz`.
