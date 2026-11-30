@@ -15,6 +15,10 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
     return (this.hasAttribute('data-hidden') ? [] : [{}]) as unknown as DOMRectList
   })
+  // Lo marcado como fuera de pantalla queda arriba del documento (como top:-100px); el resto, adentro.
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return (this.hasAttribute('data-offscreen') ? { bottom: -76, right: 163 } : { bottom: 20, right: 160 }) as DOMRect
+  })
 })
 
 describe('sitefill', () => {
@@ -69,6 +73,18 @@ describe('sitefill', () => {
       <input id="u" name="user"><input id="p" type="password">`
     fill(cred)
     expect([val('h'), val('d'), val('u'), val('p')]).toEqual(['', '', 'admin', 'hunter2'])
+  })
+
+  it('saltea los señuelos fuera de pantalla (Huawei Cloud, login de usuario IAM)', () => {
+    // Campos trampa para el autocompletado del navegador, antes de los reales y corridos arriba de la página.
+    document.body.innerHTML = `
+      <div><input id="hn" name="hideName" tabindex="-1" autocomplete="username" data-offscreen>
+        <input id="hp" type="password" name="hidePass" tabindex="-1" autocomplete="current-password" data-offscreen></div>
+      <input id="a" autocomplete="off" placeholder="Tenant name or Huawei Cloud account name">
+      <input id="u" autocomplete="off" placeholder="IAM username or email address">
+      <input id="p" type="password" autocomplete="current-password" placeholder="IAM user password">`
+    expect(fill(cred)).toBe('ok')
+    expect([val('hn'), val('hp'), val('a'), val('u'), val('p')]).toEqual(['', '', '123456789012', 'admin', 'hunter2'])
   })
 
   it('el relleno automático no va en otro dominio', () => {

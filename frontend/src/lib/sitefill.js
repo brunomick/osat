@@ -24,8 +24,13 @@
       .join(' ')
       .toLowerCase()
   }
+  // Fuera del documento (arriba o a la izquierda) no lo ve nadie: son señuelos para el autocompletado del navegador.
+  function offscreen(e) {
+    var r = e.getBoundingClientRect()
+    return r.bottom + scrollY < 0 || r.right + scrollX < 0
+  }
   var inputs = Array.prototype.slice.call(document.querySelectorAll('input')).filter(function (e) {
-    return !e.disabled && !e.readOnly && e.getClientRects().length > 0
+    return !e.disabled && !e.readOnly && e.getClientRects().length > 0 && !offscreen(e)
   })
   var password = inputs.filter(function (e) {
     return type(e) === 'password'
