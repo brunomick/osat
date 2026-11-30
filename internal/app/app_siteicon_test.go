@@ -85,3 +85,34 @@ func TestSiteIconRefresh(t *testing.T) {
 		t.Fatalf("otro host no tenía que tocar el sitio: %+v", got)
 	}
 }
+
+func TestSiteIconPage(t *testing.T) {
+	var hits int
+	srv := iconServer(t)
+	counted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		http.Redirect(w, r, srv.URL+"/icon.png", http.StatusFound)
+	}))
+	t.Cleanup(counted.Close)
+	a := newExportApp(t)
+	eng := &fakeEngine{out: `{"host":"panel.example.com","urls":["` + counted.URL + `/x"]}`}
+	a.browser, a.bstate.on = eng, true
+
+	// Una página cualquiera, sin sitio guardado: devuelve el ícono y no guarda nada.
+	got, err := a.SiteIconPage("t1")
+	if err != nil || !strings.HasPrefix(got, "data:image/png;base64,") {
+		t.Fatalf("ícono = %.40s, %v", got, err)
+	}
+	if len(a.SitesList()) != 0 {
+		t.Fatal("no tenía que guardar ningún sitio")
+	}
+	// Otra página del mismo host: sale de la memoria, sin volver a bajarlo.
+	if again, _ := a.SiteIconPage("t2"); again != got || hits != 1 {
+		t.Fatalf("segunda vez: igual=%v, descargas=%d", again == got, hits)
+	}
+	// Una página sin ícono: vacío (la pestaña muestra el globo).
+	eng.out = `{"host":"sin-icono.example.com","urls":["` + srv.URL + `/no-hay"]}`
+	if got, err := a.SiteIconPage("t1"); got != "" || err != nil {
+		t.Fatalf("sin ícono = %.40s, %v", got, err)
+	}
+}

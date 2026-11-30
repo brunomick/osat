@@ -102,7 +102,7 @@
       if (u) openSite(u)
       return
     }
-    if (ev.kind === 'loaded') offerCreds(), refreshIcon()
+    if (ev.kind === 'loaded') offerCreds(), refreshIcon(), tabIcon()
     if (ev.kind === 'error') {
       error = tr('site.loadError', { url: ev.url })
       return
@@ -243,6 +243,20 @@
       })
       .catch(() => {})
   }
+
+  /** El ícono de la pestaña: el de la página cargada, guardada o no (si no tiene, el globo o el del sitio guardado).
+   * Si la página navega antes de que llegue, gana el pedido más nuevo. */
+  let iconSeq = 0
+  function tabIcon() {
+    const n = ++iconSeq
+    api
+      .siteIconPage(id)
+      .then((icon) => {
+        if (n === iconSeq && !destroyed) patchTab(id, { icon: icon || undefined })
+      })
+      .catch(() => {})
+  }
+  $: if (saved?.icon && !tab.icon) patchTab(id, { icon: saved.icon })
 
   /** La estrella: agrega la página a los sitios guardados (con el título de la página) o la quita. */
   async function toggleSaved() {

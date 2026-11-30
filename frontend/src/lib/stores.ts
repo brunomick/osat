@@ -90,6 +90,8 @@ export interface Tab {
   url?: string
   /** Para un sitio web: el sitio guardado del que se abrió (sigue valiendo aunque la página navegue). */
   siteId?: string
+  /** Para un sitio web: el ícono de la página (data: URL) que muestra la barra de pestañas en lugar del globo. No se guarda. */
+  icon?: string
   dirty?: boolean
   /** Para los puertos: cuántos reenvíos están en marcha (cerrar la pestaña los detiene). */
   forwarding?: number

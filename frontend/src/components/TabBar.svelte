@@ -251,7 +251,7 @@ import { contextMenuAt, isMenuKey } from '../lib/treenav'
       on:dblclick={() => startRename(t)}
     >
       <span class="accent" style="background:{t.color || 'transparent'}" />
-      <span class="kind"><Icon name={kindIcon[t.kind]} size={13} /></span>
+      <span class="kind">{#if t.icon}<img class="favicon" src={t.icon} alt="" />{:else}<Icon name={kindIcon[t.kind]} size={13} />{/if}</span>
       {#if renaming === t.id}
         <input
           class="rename"
@@ -413,6 +413,12 @@ import { contextMenuAt, isMenuKey } from '../lib/treenav'
   }
   .tab.active .kind {
     color: var(--text-2);
+  }
+  /* El ícono de la página de un sitio, del tamaño del globo que reemplaza. */
+  .favicon {
+    width: 13px;
+    height: 13px;
+    object-fit: contain;
   }
   .title {
     flex: 1;

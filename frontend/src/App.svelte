@@ -493,7 +493,7 @@
   {@const dragged = $tabs.find((t) => t.id === $tabDrag.tabId)}
   {#if dragged}
     <div class="tab-ghost" style="left: {$tabDrag.x + 14}px; top: {$tabDrag.y + 12}px; --c: {dragged.color || 'var(--accent)'}">
-      <Icon name={kindIcon[dragged.kind]} size={14} />
+      {#if dragged.icon}<img src={dragged.icon} alt="" width="14" height="14" style="object-fit: contain" />{:else}<Icon name={kindIcon[dragged.kind]} size={14} />{/if}
       <span>{dragged.title}{dragged.dirty ? ' ●' : ''}</span>
     </div>
   {/if}

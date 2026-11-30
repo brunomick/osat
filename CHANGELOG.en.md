@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - **Full screen**: `F11` puts osat in full screen and another `F11` brings back the window (on macOS, `Ctrl+Cmd+F`). It also works with the focus on a remote desktop or a website.
+- **Page icon on website tabs**: each tab shows the open page's icon instead of the globe, even if the site isn't saved.
 
 ### Removed
 

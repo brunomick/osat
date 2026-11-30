@@ -2,7 +2,8 @@ package app
 
 // Íconos de los sitios guardados: los muestra la barra lateral. Al cargar la página de un sitio, osat le pregunta
 // qué ícono declara (o usa /favicon.ico) y lo baja desde Go, sin cookies y sin servicios de terceros. Se guarda
-// en sites.json como data: URL, así la barra lo muestra sin abrir la página.
+// en sites.json como data: URL, así la barra lo muestra sin abrir la página. La barra de pestañas muestra el de
+// la página abierta, guardada o no (SiteIconPage, solo en memoria).
 
 import (
 	"bytes"
@@ -54,20 +55,9 @@ func (a *App) SiteIconRefresh(tabID, siteID string) (bool, error) {
 	if age := now.Sub(time.Unix(site.IconAt, 0)); site.IconAt != 0 && (age < siteIconRetry || (site.Icon != "" && age < siteIconFresh)) {
 		return false, nil
 	}
-	eng, err := a.engine()
-	if err != nil {
+	page, err := a.pageIcons(tabID)
+	if err != nil || page.Host == "" {
 		return false, err
-	}
-	out, err := eng.Eval(tabID, siteIconJS)
-	if err != nil {
-		return false, err
-	}
-	var page struct {
-		Host string   `json:"host"`
-		URLs []string `json:"urls"`
-	}
-	if json.Unmarshal([]byte(out), &page) != nil {
-		return false, nil
 	}
 	if u, err := url.Parse(site.URL); err != nil || !strings.EqualFold(u.Hostname(), page.Host) {
 		return false, nil
@@ -77,6 +67,53 @@ func (a *App) SiteIconRefresh(tabID, siteID string) (bool, error) {
 		icon = site.Icon // si esta vez no se pudo, queda el que había
 	}
 	return icon != site.Icon, a.store.SetSiteIcon(siteID, icon, now.Unix())
+}
+
+type pageIconList struct {
+	Host string   `json:"host"`
+	URLs []string `json:"urls"`
+}
+
+// pageIcons le pregunta a la página de la pestaña tabID su host y los íconos que declara (vacío si no responde bien).
+func (a *App) pageIcons(tabID string) (pageIconList, error) {
+	var page pageIconList
+	eng, err := a.engine()
+	if err != nil {
+		return page, err
+	}
+	out, err := eng.Eval(tabID, siteIconJS)
+	if err != nil {
+		return page, err
+	}
+	if json.Unmarshal([]byte(out), &page) != nil {
+		return pageIconList{}, nil
+	}
+	return page, nil
+}
+
+// SiteIconPage devuelve el ícono de la página que muestra la pestaña tabID, guardada o no, para la barra de
+// pestañas ("" si no tiene). No se guarda en disco: queda en memoria por host, así navegar dentro del mismo
+// sitio no lo vuelve a bajar.
+func (a *App) SiteIconPage(tabID string) (string, error) {
+	page, err := a.pageIcons(tabID)
+	if err != nil || page.Host == "" {
+		return "", err
+	}
+	host := strings.ToLower(page.Host)
+	a.pageIconCache.Lock()
+	icon, ok := a.pageIconCache.m[host]
+	a.pageIconCache.Unlock()
+	if ok {
+		return icon, nil
+	}
+	icon = fetchSiteIcon(siteIconClient, page.URLs)
+	a.pageIconCache.Lock()
+	if a.pageIconCache.m == nil {
+		a.pageIconCache.m = map[string]string{}
+	}
+	a.pageIconCache.m[host] = icon
+	a.pageIconCache.Unlock()
+	return icon, nil
 }
 
 // fetchSiteIcon baja el primero de urls que sea una imagen chica y la devuelve como data: URL ("" si ninguno).

@@ -9,6 +9,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ### Agregado
 
 - **Pantalla completa**: `F11` pone osat en pantalla completa y otro `F11` lo vuelve a la ventana (en macOS, `Ctrl+Cmd+F`). Anda también con el foco en un escritorio remoto o en un sitio web.
+- **Ícono de la página en las pestañas de sitios**: cada pestaña muestra el ícono de la página abierta en lugar del globo, aunque el sitio no esté guardado.
 
 ### Quitado
 

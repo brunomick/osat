@@ -974,6 +974,7 @@ export const api = {
   sitePlace: (id: string, beforeId: string): Promise<void> => app().SitePlace(id, beforeId),
   /** Busca el ícono del sitio guardado en la página de la pestaña tabId, si hace falta. Devuelve si cambió. */
   siteIconRefresh: (tabId: string, siteId: string): Promise<boolean> => app().SiteIconRefresh(tabId, siteId),
+  siteIconPage: (tabId: string): Promise<string> => app().SiteIconPage(tabId),
   credsList: (): Promise<Cred[]> => app().CredsList(),
   credSave: (c: CredInput): Promise<Cred> => app().CredSave(c),
   /** Falla si osat está bloqueado. */

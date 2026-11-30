@@ -52,6 +52,12 @@ type App struct {
 	browser browser.Engine // navegador nativo de los sitios web (app_sites.go); nil si nunca se creó
 	bstate  browserState
 
+	// Íconos de las páginas abiertas en pestañas, por host (app_siteicon.go).
+	pageIconCache struct {
+		sync.Mutex
+		m map[string]string
+	}
+
 	rdpNative rdpNativeState // escritorio remoto con el cliente de Windows (app_rdpnative.go)
 
 	bridge *bridgeState // puente con Claude Code (bridge.go)
