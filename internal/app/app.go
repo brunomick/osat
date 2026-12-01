@@ -73,6 +73,7 @@ type App struct {
 	importSecrets struct {
 		sync.Mutex
 		list []string
+		gw   []string // contraseñas propias del RD Gateway, por la misma posición
 	}
 }
 
@@ -334,11 +335,14 @@ func (a *App) ImportScan(source, path, master string) (importer.Result, error) {
 		return r, err
 	}
 	secrets := make([]string, len(r.Items))
+	gw := make([]string, len(r.Items))
 	for i, it := range r.Items {
 		secrets[i] = it.Secret
+		gw[i] = it.GatewaySecret
 	}
 	a.importSecrets.Lock()
 	a.importSecrets.list = secrets
+	a.importSecrets.gw = gw
 	a.importSecrets.Unlock()
 	return r, nil
 }
@@ -348,6 +352,7 @@ func (a *App) ImportScan(source, path, master string) (importer.Result, error) {
 func (a *App) ImportConnections(items []importer.Item) (int, error) {
 	a.importSecrets.Lock()
 	secrets := a.importSecrets.list
+	gwSecrets := a.importSecrets.gw
 	a.importSecrets.Unlock()
 	n := 0
 	var errs []error
@@ -357,13 +362,18 @@ func (a *App) ImportConnections(items []importer.Item) (int, error) {
 		if it.HasSecret && it.Ref >= 0 && it.Ref < len(secrets) {
 			secret = secrets[it.Ref]
 		}
+		gwSecret := ""
+		if it.Ref >= 0 && it.Ref < len(gwSecrets) {
+			gwSecret = gwSecrets[it.Ref]
+		}
 		c, err := a.store.Save(store.ConnectionInput{Connection: store.Connection{
 			Name: it.Name, Group: it.Group, Protocol: it.Protocol, URI: it.URI,
 			Host: it.Host, Port: it.Port, User: it.User, Domain: it.Domain, Gateway: it.Gateway,
+			GatewayUser: it.GatewayUser, GatewayDomain: it.GatewayDomain,
 			AuthType: it.AuthType, KeyPath: it.KeyPath,
 			ForwardAgent: it.ForwardAgent, InitialCommand: it.InitialCommand, Env: it.Env,
 			ProxyCommand: it.ProxyCommand, Proxy: it.Proxy, LegacyAlgorithms: it.LegacyAlgos,
-		}, Secret: secret})
+		}, Secret: secret, GatewaySecret: gwSecret})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", it.Name, err))
 			continue
@@ -835,6 +845,8 @@ type RdpOpenRequest struct {
 	Secret       string `json:"secret"`
 	// Contraseñas de los saltos (ProxyJump) pedidas al conectar, por id de conexión.
 	JumpSecrets map[string]remote.JumpSecret `json:"jumpSecrets,omitempty"`
+	// Contraseña propia del RD Gateway, si se pidió al conectar (ver RdpSaveGatewaySecret).
+	GatewaySecret string `json:"gatewaySecret,omitempty"`
 }
 
 // RdpSession: lo que el cliente RDP del frontend (IronRDP) necesita para
@@ -858,7 +870,11 @@ func (a *App) RdpOpen(req RdpOpenRequest) (RdpSession, error) {
 	slog.Debug("escritorio remoto: abriendo", "conn", c.Name, "addr", addr)
 	var via rdpproxy.Via // nil = directo
 	if c.Gateway != "" {
-		tun, err := a.dialGateway(c, secret)
+		gw, err := a.gatewayCreds(c, secret, req.GatewaySecret)
+		if err != nil {
+			return RdpSession{}, err
+		}
+		tun, err := a.dialGateway(c, gw)
 		if err != nil {
 			remote.LogError("escritorio remoto: el gateway no autorizó", err, "conn", c.Name, "gateway", c.Gateway)
 			return RdpSession{}, err
@@ -905,22 +921,47 @@ func (a *App) rdpConnection(id, secret string) (store.Connection, string, error)
 // estar esperando la aprobación del doble factor en el celular.
 const gatewayWait = 90 * time.Second
 
-// dialGateway abre el túnel del RD Gateway de c, con sus mismas credenciales.
-func (a *App) dialGateway(c store.Connection, secret string) (*rdgateway.Tunnel, error) {
+// gwCreds: con qué credenciales se entra al RD Gateway de una conexión.
+type gwCreds struct {
+	user, domain, password string
+	separate               bool // otras que las del equipo
+}
+
+// gatewayCreds resuelve las credenciales del RD Gateway de c (ver store.GatewayCreds); typed es la
+// contraseña del gateway tipeada al conectar. Si son propias y no hay ninguna, pide que se ingrese.
+func (a *App) gatewayCreds(c store.Connection, secret, typed string) (gwCreds, error) {
+	user, domain, pw, separate := a.store.GatewayCreds(c, secret)
+	if separate && typed != "" {
+		pw = typed
+	}
+	if separate && pw == "" {
+		return gwCreds{}, remote.NewError(remote.CodeNeedSecret, "Ingresá la contraseña del gateway.",
+			map[string]string{"kind": "gatewayPassword", "user": user})
+	}
+	return gwCreds{user: user, domain: domain, password: pw, separate: separate}, nil
+}
+
+// dialGateway abre el túnel del RD Gateway de c con las credenciales gw.
+func (a *App) dialGateway(c store.Connection, gw gwCreds) (*rdgateway.Tunnel, error) {
 	host, port := store.GatewayAddr(c.Gateway)
-	gw := net.JoinHostPort(host, strconv.Itoa(port))
-	slog.Info("escritorio remoto: por gateway", "conn", c.Name, "gateway", gw)
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
+	slog.Info("escritorio remoto: por gateway", "conn", c.Name, "gateway", addr, "separateCreds", gw.separate)
 	name, _ := os.Hostname()
 	ctx, cancel := context.WithTimeout(context.Background(), gatewayWait)
 	defer cancel()
 	tun, err := rdgateway.Connect(ctx, rdgateway.Config{
-		Host: host, Port: port, Domain: c.Domain, User: c.User, Password: secret, ClientName: name,
+		Host: host, Port: port, Domain: gw.domain, User: gw.user, Password: gw.password, ClientName: name,
 		VerifyConnection: func(cs tls.ConnectionState) error {
-			return a.rdp.Certs.CheckGateway(gw, host, cs.PeerCertificates)
+			return a.rdp.Certs.CheckGateway(addr, host, cs.PeerCertificates)
 		},
 	})
 	if err != nil {
-		return nil, gatewayError(err)
+		err = gatewayError(err)
+		var re *remote.Error
+		if gw.separate && errors.As(err, &re) && re.Code == remote.CodeAuthFailed {
+			re.Data["separate"] = "1" // el frontend vuelve a pedir la contraseña del gateway, no la del equipo
+		}
+		return nil, err
 	}
 	return tun, nil
 }
@@ -980,6 +1021,11 @@ func (a *App) RdpTrustCert(hostPort, fingerprint string) error {
 // RdpSaveSecret guarda la contraseña recién cuando el servidor la aceptó.
 func (a *App) RdpSaveSecret(connectionID, secret string) error {
 	return a.store.SetSecret(connectionID, secret)
+}
+
+// RdpSaveGatewaySecret guarda la contraseña propia del gateway recién cuando el gateway la aceptó.
+func (a *App) RdpSaveGatewaySecret(connectionID, secret string) error {
+	return a.store.SetGatewaySecret(connectionID, secret)
 }
 
 func (a *App) RdpClose(id string) { a.rdp.Close(id) }

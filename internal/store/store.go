@@ -78,6 +78,13 @@ type Connection struct {
 	// Usa el usuario y la contraseña por defecto (ver defaults.go) en vez de los suyos.
 	UseDefaultCreds bool `json:"useDefaultCreds,omitempty"`
 
+	// Solo RDP con gateway: credenciales propias del RD Gateway (ver GatewayCreds). Sin usuario ni
+	// GatewayUseDefaultCreds, el gateway usa las mismas que el equipo. La contraseña va al keyring (gatewaySecretID).
+	GatewayUser            string `json:"gatewayUser,omitempty"`
+	GatewayDomain          string `json:"gatewayDomain,omitempty"`
+	GatewayHasSecret       bool   `json:"gatewayHasSecret,omitempty"`
+	GatewayUseDefaultCreds bool   `json:"gatewayUseDefaultCreds,omitempty"`
+
 	// Solo SSH.
 	ForwardAgent   bool     `json:"forwardAgent,omitempty"`
 	InitialCommand string   `json:"initialCommand,omitempty"` // una línea, se escribe en el shell al abrir la terminal
@@ -104,11 +111,14 @@ type PinnedDir struct {
 }
 
 // ConnectionInput es lo que envía el frontend al crear/editar.
-// Secret vacío + KeepSecret=true conserva el secreto existente.
+// Secret vacío + KeepSecret=true conserva el secreto existente; lo mismo
+// GatewaySecret y KeepGatewaySecret con la contraseña propia del gateway.
 type ConnectionInput struct {
 	Connection
-	Secret     string `json:"secret"`
-	KeepSecret bool   `json:"keepSecret"`
+	Secret            string `json:"secret"`
+	KeepSecret        bool   `json:"keepSecret"`
+	GatewaySecret     string `json:"gatewaySecret"`
+	KeepGatewaySecret bool   `json:"keepGatewaySecret"`
 }
 
 type fileFormat struct {
@@ -293,6 +303,11 @@ func validate(c *Connection) error {
 	c.Group = NormalizeGroup(c.Group)
 	c.Domain = strings.TrimSpace(c.Domain)
 	c.Gateway = strings.TrimSpace(c.Gateway)
+	c.GatewayUser = strings.TrimSpace(c.GatewayUser)
+	c.GatewayDomain = strings.TrimSpace(c.GatewayDomain)
+	if c.Protocol != ProtoRDP || c.Gateway == "" { // sin gateway no hay credenciales del gateway
+		c.GatewayUser, c.GatewayDomain, c.GatewayUseDefaultCreds = "", "", false
+	}
 	if c.Protocol == ProtoMongo {
 		if err := validateMongo(c); err != nil { // de la cadena salen host, puerto y usuario
 			return err
@@ -398,6 +413,9 @@ func (s *Store) Save(in ConnectionInput) (Connection, error) {
 	} else if exists {
 		c.CreatedAt = prev.CreatedAt
 		c.HasSecret = prev.HasSecret
+		c.GatewayHasSecret = prev.GatewayHasSecret
+	} else {
+		c.GatewayHasSecret = false
 	}
 	// Carpetas fijadas y favoritos: las existentes conservan los suyos; las nuevas
 	// traen solo Pins (el .osat) y nunca nacen favoritas.
@@ -425,10 +443,66 @@ func (s *Store) Save(in ConnectionInput) (Connection, error) {
 		deleteSecret(legacyKeyringService, c.ID)
 		c.HasSecret = false
 	}
+	switch {
+	case in.GatewaySecret != "" && c.Gateway != "":
+		if err := secretSet(keyringService, gatewaySecretID(c.ID), in.GatewaySecret); err != nil {
+			return Connection{}, i18n.Err("data.couldnTSaveTheSecret", err)
+		}
+		c.GatewayHasSecret = true
+	case !in.KeepGatewaySecret || c.Gateway == "":
+		deleteSecret(keyringService, gatewaySecretID(c.ID))
+		c.GatewayHasSecret = false
+	}
 
 	s.conns[c.ID] = c
 	s.keepGroup(c.Group)
 	return c, s.saveLocked()
+}
+
+// gatewaySecretID es la entrada del keyring de la contraseña propia del RD Gateway de una conexión.
+func gatewaySecretID(id string) string { return "gw:" + id }
+
+// GatewayCreds devuelve con qué credenciales entrar al RD Gateway de c (ya pasada por WithDefaults; secret es
+// la contraseña del equipo): las por defecto si tiene el tilde, las suyas si tiene usuario propio y, si no, las
+// mismas que el equipo. separate dice si son otras que las del equipo; en ese caso secret puede venir vacío
+// (no hay contraseña guardada: hay que pedirla).
+func (s *Store) GatewayCreds(c Connection, secret string) (user, domain, gwSecret string, separate bool) {
+	switch {
+	case c.GatewayUseDefaultCreds:
+		d := s.Defaults()
+		return d.User, d.Domain, s.DefaultSecret(), true
+	case c.GatewayUser != "":
+		if c.GatewayHasSecret {
+			gwSecret = s.GatewaySecret(c.ID)
+		}
+		return c.GatewayUser, c.GatewayDomain, gwSecret, true
+	}
+	return c.User, c.Domain, secret, false
+}
+
+// GatewaySecret lee la contraseña propia del gateway de una conexión ("" si no hay).
+func (s *Store) GatewaySecret(id string) string {
+	v, err := secretGet(keyringService, gatewaySecretID(id))
+	if err != nil {
+		return ""
+	}
+	return v
+}
+
+// SetGatewaySecret guarda la contraseña propia del gateway (por ejemplo tras pedirla al conectar).
+func (s *Store) SetGatewaySecret(id, secret string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.conns[id]
+	if !ok {
+		return i18n.Err("app.connectionDoesNotExist")
+	}
+	if err := secretSet(keyringService, gatewaySecretID(id), secret); err != nil {
+		return err
+	}
+	c.GatewayHasSecret = true
+	s.conns[id] = c
+	return s.saveLocked()
 }
 
 // MaxJumps es el máximo de saltos encadenados hasta llegar a una conexión.
@@ -464,6 +538,7 @@ func (s *Store) Delete(id string) error {
 	delete(s.conns, id)
 	deleteSecret(keyringService, id)
 	deleteSecret(legacyKeyringService, id)
+	deleteSecret(keyringService, gatewaySecretID(id))
 	if err := s.dropForwardsLocked(id); err != nil {
 		return err
 	}

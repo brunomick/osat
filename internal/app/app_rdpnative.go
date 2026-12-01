@@ -38,8 +38,10 @@ type RdpNativeRequest struct {
 	ConnectionID string                       `json:"connectionId"`
 	Secret       string                       `json:"secret"`
 	JumpSecrets  map[string]remote.JumpSecret `json:"jumpSecrets,omitempty"`
-	Bounds       browser.Bounds               `json:"bounds"`
-	Scale        float64                      `json:"scale"`
+	// Contraseña propia del RD Gateway, si se pidió al conectar.
+	GatewaySecret string         `json:"gatewaySecret,omitempty"`
+	Bounds        browser.Bounds `json:"bounds"`
+	Scale         float64        `json:"scale"`
 }
 
 // RdpNativeSupported dice si el escritorio remoto va con el cliente de Windows.
@@ -86,6 +88,12 @@ func (a *App) RdpNativeOpen(req RdpNativeRequest) error {
 		if port != 443 {
 			cfg.Gateway = net.JoinHostPort(host, strconv.Itoa(port))
 		}
+		gw, err := a.gatewayCreds(c, secret, req.GatewaySecret)
+		if err != nil {
+			return err
+		}
+		cfg.GatewaySeparate = gw.separate
+		cfg.GatewayUser, cfg.GatewayDomain, cfg.GatewayPassword = gw.user, gw.domain, gw.password
 		// Con un RD Gateway el control habla HTTPS con el gateway por su cuenta y
 		// no se lo puede mandar por un puerto local (no le coincidiría el
 		// certificado): esas conexiones no salen por la VPN de osat.

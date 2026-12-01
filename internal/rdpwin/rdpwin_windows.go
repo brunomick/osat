@@ -545,10 +545,16 @@ func (e *winEngine) configure(t *tab, c Config) error {
 		logPut("GatewayUsageMethod", put(ts, "GatewayUsageMethod", int32(1)))               // usar siempre el gateway
 		logPut("GatewayProfileUsageMethod", put(ts, "GatewayProfileUsageMethod", int32(1))) // con esta configuración
 		logPut("GatewayCredsSource", put(ts, "GatewayCredsSource", int32(0)))               // usuario y contraseña
-		logPut("GatewayCredSharing", put(ts, "GatewayCredSharing", int32(1)))               // las mismas que el equipo
-		logPut("GatewayUsername", put(ts, "GatewayUsername", c.User))
-		logPut("GatewayDomain", put(ts, "GatewayDomain", c.Domain))
-		logPut("GatewayPassword", put(ts, "GatewayPassword", c.Password))
+
+		// Las mismas credenciales que el equipo o, si las tiene, las propias del gateway.
+		user, domain, pw, sharing := c.User, c.Domain, c.Password, int32(1)
+		if c.GatewaySeparate {
+			user, domain, pw, sharing = c.GatewayUser, c.GatewayDomain, c.GatewayPassword, 0
+		}
+		logPut("GatewayCredSharing", put(ts, "GatewayCredSharing", sharing))
+		logPut("GatewayUsername", put(ts, "GatewayUsername", user))
+		logPut("GatewayDomain", put(ts, "GatewayDomain", domain))
+		logPut("GatewayPassword", put(ts, "GatewayPassword", pw))
 	}
 
 	ds, dev := scaleFactors(t.scale)

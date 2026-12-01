@@ -72,6 +72,10 @@
   // ---------- Conectar ----------
 
   const jumpSecrets: JumpSecrets = {}
+  // Contraseña propia del RD Gateway pedida en el momento (y si guardarla al iniciar sesión).
+  let gwSecret = ''
+  let gwSave = false
+  let pendingGwSave = ''
 
   async function connect(secret = '', save = false): Promise<void> {
     const gateway = get(connections).find((x) => x.id === tab.connId)?.gateway
@@ -79,7 +83,7 @@
     const b = measure()
     const scale = window.devicePixelRatio || 1
     try {
-      await api.rdpNativeOpen({ tabId: id, connectionId: tab.connId, secret, jumpSecrets, bounds: b, scale })
+      await api.rdpNativeOpen({ tabId: id, connectionId: tab.connId, secret, gatewaySecret: gwSecret, jumpSecrets, bounds: b, scale })
     } catch (e) {
       if (destroyed) return
       return handleOpenError(e, secret, save)
@@ -87,6 +91,7 @@
     if (Object.values(jumpSecrets).some((j) => j.save)) reloadConnections()
     if (destroyed) return api.rdpNativeClose(id).catch(() => {})
     pendingSave = secret && save ? secret : ''
+    pendingGwSave = gwSecret && gwSave ? gwSecret : ''
     last = `${b.x},${b.y},${b.w},${b.h},${scale}`
     hasSize = b.w > 0 && b.h > 0
     opened = true
@@ -99,6 +104,8 @@
     if (destroyed) return
     if (jump === 'retry') return connect(secret, save)
     if (jump === 'cancel') return setState('disconnected', tr('term.cancelled'))
+    // Credenciales propias del gateway: se pide su contraseña, conservando la del equipo ya tipeada.
+    if (k?.code === 'NEED_SECRET' && k.data?.kind === 'gatewayPassword') return askGatewayAndConnect(secret, save, k.data.user ?? '')
     if (k?.code === 'NEED_SECRET') return askAndConnect()
     if (k?.code === 'AUTH_FAILED') return askAndConnect(codedText(k))
     setState('disconnected', errorText(e))
@@ -118,6 +125,20 @@
     setState('disconnected', tr('term.cancelled'))
   }
 
+  async function askGatewayAndConnect(secret: string, save: boolean, user: string): Promise<void> {
+    const c = get(connections).find((x) => x.id === tab.connId)
+    const r = await askSecret({
+      title: tr('rdp.connectTo', { title: tab.title }),
+      message: `${user}@${c?.gateway ?? ''}`,
+      label: tr('rdp.gwPassword'),
+    })
+    if (destroyed) return
+    if (!r) return setState('disconnected', tr('term.cancelled'))
+    gwSecret = r.secret
+    gwSave = r.save
+    return connect(secret, save)
+  }
+
   // Motivos de desconexión de Windows: 1 a 3 son un cierre normal (desde acá, desde la sesión o por el
   // servidor); 2055 (0x807) es usuario o contraseña incorrectos con NLA.
   const NORMAL = new Set([1, 2, 3])
@@ -129,6 +150,8 @@
     if (ev.kind === 'loginComplete') {
       if (pendingSave) api.rdpSaveSecret(tab.connId, pendingSave).catch(() => {})
       pendingSave = ''
+      if (pendingGwSave) api.rdpSaveGatewaySecret(tab.connId, pendingGwSave).then(reloadConnections).catch(() => {})
+      pendingGwSave = ''
       if (active) api.rdpNativeFocus(id).catch(() => {})
       return
     }

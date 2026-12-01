@@ -51,6 +51,11 @@ type Item struct {
 	Gateway  string         `json:"gateway,omitempty"`
 	AuthType store.AuthType `json:"authType"`
 	KeyPath  string         `json:"keyPath,omitempty"`
+
+	// Solo RDP con gateway: usuario y dominio propios del gateway (la contraseña, en GatewaySecret).
+	GatewayUser   string `json:"gatewayUser,omitempty"`
+	GatewayDomain string `json:"gatewayDomain,omitempty"`
+
 	// Solo SSH.
 	ForwardAgent   bool     `json:"forwardAgent,omitempty"`
 	InitialCommand string   `json:"initialCommand,omitempty"`
@@ -70,6 +75,8 @@ type Item struct {
 	HasSecret bool   `json:"hasSecret,omitempty"`
 	HasKey    bool   `json:"hasKey,omitempty"`
 	Secret    string `json:"-"`
+	// Contraseña propia del gateway: tampoco viaja al frontend.
+	GatewaySecret string `json:"-"`
 }
 
 // Result es lo encontrado en una fuente.
@@ -435,6 +442,14 @@ type mrNode struct {
 	InheritRDGatewayHostname                 string   `xml:"InheritRDGatewayHostname,attr"`
 	InheritRDGatewayUseConnectionCredentials string   `xml:"InheritRDGatewayUseConnectionCredentials,attr"`
 	Children                                 []mrNode `xml:"Node"`
+
+	// Con RDGatewayUseConnectionCredentials="No": usuario, dominio y contraseña (cifrada) del gateway.
+	RDGatewayUsername        string `xml:"RDGatewayUsername,attr"`
+	RDGatewayDomain          string `xml:"RDGatewayDomain,attr"`
+	RDGatewayPassword        string `xml:"RDGatewayPassword,attr"`
+	InheritRDGatewayUsername string `xml:"InheritRDGatewayUsername,attr"`
+	InheritRDGatewayDomain   string `xml:"InheritRDGatewayDomain,attr"`
+	InheritRDGatewayPassword string `xml:"InheritRDGatewayPassword,attr"`
 }
 
 type mrRoot struct {
@@ -447,7 +462,10 @@ type mrRoot struct {
 
 // mrCreds: usuario, dominio y contraseña (ya descifrada) que una carpeta de
 // mRemoteNG les pasa a las conexiones que los heredan, y lo mismo del RD Gateway.
-type mrCreds struct{ user, domain, password, gwMethod, gwHost, gwCreds string }
+type mrCreds struct {
+	user, domain, password, gwMethod, gwHost, gwCreds string
+	gwUser, gwDomain, gwPassword                      string // las propias del gateway (con gwCreds "No")
+}
 
 // puttySessions: las sesiones guardadas de PuTTY en este equipo, para
 // encontrar la clave de las conexiones SSH de mRemoteNG (que la toman de una
@@ -491,13 +509,23 @@ func mremotengItems(r io.Reader, master string) ([]Item, []string, error) {
 					skipped = append(skipped, label+": no se pudo descifrar la contraseña (se importa sin ella)")
 				}
 			}
+			ownGw := ""
+			if n.RDGatewayPassword != "" {
+				if ownGw, err = crypto.decrypt(n.RDGatewayPassword); err != nil {
+					ownGw = ""
+					skipped = append(skipped, label+": no se pudo descifrar la contraseña del RD Gateway (se importa sin ella)")
+				}
+			}
 			creds := mrCreds{
-				user:     inherit(n.InheritUsername, n.Username, parent.user),
-				domain:   inherit(n.InheritDomain, n.Domain, parent.domain),
-				password: inherit(n.InheritPassword, own, parent.password),
-				gwMethod: inherit(n.InheritRDGatewayUsageMethod, n.RDGatewayUsageMethod, parent.gwMethod),
-				gwHost:   inherit(n.InheritRDGatewayHostname, n.RDGatewayHostname, parent.gwHost),
-				gwCreds:  inherit(n.InheritRDGatewayUseConnectionCredentials, n.RDGatewayUseConnectionCredentials, parent.gwCreds),
+				user:       inherit(n.InheritUsername, n.Username, parent.user),
+				domain:     inherit(n.InheritDomain, n.Domain, parent.domain),
+				password:   inherit(n.InheritPassword, own, parent.password),
+				gwMethod:   inherit(n.InheritRDGatewayUsageMethod, n.RDGatewayUsageMethod, parent.gwMethod),
+				gwHost:     inherit(n.InheritRDGatewayHostname, n.RDGatewayHostname, parent.gwHost),
+				gwCreds:    inherit(n.InheritRDGatewayUseConnectionCredentials, n.RDGatewayUseConnectionCredentials, parent.gwCreds),
+				gwUser:     inherit(n.InheritRDGatewayUsername, n.RDGatewayUsername, parent.gwUser),
+				gwDomain:   inherit(n.InheritRDGatewayDomain, n.RDGatewayDomain, parent.gwDomain),
+				gwPassword: inherit(n.InheritRDGatewayPassword, ownGw, parent.gwPassword),
 			}
 			if strings.EqualFold(n.Type, "Container") {
 				walk(n.Children, append(path, n.Name), creds)
@@ -515,13 +543,17 @@ func mremotengItems(r io.Reader, master string) ([]Item, []string, error) {
 			switch strings.ToUpper(n.Protocol) {
 			case "RDP":
 				it.Protocol, it.Port, it.Domain = store.ProtoRDP, atoi(n.Port, 3389), creds.domain
-				// En osat el gateway se usa siempre y con las credenciales de la conexión.
+				// En osat el gateway se usa siempre, con las credenciales de la conexión o con las suyas.
 				if gw := strings.TrimSpace(creds.gwHost); gw != "" && !strings.EqualFold(creds.gwMethod, "Never") && creds.gwMethod != "" {
 					it.Gateway = gw
 					if strings.EqualFold(creds.gwMethod, "Detect") {
 						skipped = append(skipped, label+": el RD Gateway está en «detectar»; osat lo usa siempre")
 					}
-					if !strings.EqualFold(creds.gwCreds, "Yes") {
+					switch {
+					case strings.EqualFold(creds.gwCreds, "No") && strings.TrimSpace(creds.gwUser) != "":
+						it.GatewayUser, it.GatewayDomain = strings.TrimSpace(creds.gwUser), strings.TrimSpace(creds.gwDomain)
+						it.GatewaySecret = creds.gwPassword
+					case !strings.EqualFold(creds.gwCreds, "Yes"):
 						skipped = append(skipped, label+": el RD Gateway usa otras credenciales; osat usa las de la conexión")
 					}
 				}

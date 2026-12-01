@@ -115,10 +115,14 @@ func (a *App) exportEntries(ids []string, withSecrets bool) ([]osatfile.Entry, e
 			Jump: names[c.JumpID], ForwardAgent: c.ForwardAgent, InitialCommand: c.InitialCommand, Env: c.Env, Pins: c.Pins,
 			UseDefaultCreds: c.UseDefaultCreds,
 			ProxyCommand:    c.ProxyCommand, Proxy: c.Proxy, LegacyAlgos: c.LegacyAlgorithms,
+			GatewayUser: c.GatewayUser, GatewayDomain: c.GatewayDomain, GatewayUseDefaultCreds: c.GatewayUseDefaultCreds,
 		}
 		if withSecrets {
 			if c.HasSecret {
 				e.Secret = a.store.Secret(c.ID)
+			}
+			if c.GatewayHasSecret {
+				e.GatewaySecret = a.store.GatewaySecret(c.ID)
 			}
 			if c.AuthType == store.AuthKey {
 				key, err := keyfile.Read(remote.ExpandHome(c.KeyPath))
@@ -212,7 +216,8 @@ func (a *App) ImportOsat(items []importer.Item) (int, error) {
 			ForwardAgent: e.ForwardAgent, InitialCommand: e.InitialCommand, Env: e.Env, Pins: e.Pins,
 			UseDefaultCreds: e.UseDefaultCreds,
 			ProxyCommand:    e.ProxyCommand, Proxy: e.Proxy, LegacyAlgorithms: e.LegacyAlgos,
-		}, Secret: e.Secret})
+			GatewayUser: e.GatewayUser, GatewayDomain: e.GatewayDomain, GatewayUseDefaultCreds: e.GatewayUseDefaultCreds,
+		}, Secret: e.Secret, GatewaySecret: e.GatewaySecret})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", it.Name, err))
 			continue

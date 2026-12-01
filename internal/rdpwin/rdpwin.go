@@ -23,8 +23,13 @@ type Config struct {
 	User     string
 	Domain   string
 	Password string
-	// Gateway: el RD Gateway ("host" o "host:puerto"); vacío = sin gateway. Usa las mismas credenciales.
-	Gateway string
+	// Gateway: el RD Gateway ("host" o "host:puerto"); vacío = sin gateway. Usa las mismas credenciales
+	// que el equipo, salvo con GatewaySeparate: entonces las de GatewayUser, GatewayDomain y GatewayPassword.
+	Gateway         string
+	GatewaySeparate bool
+	GatewayUser     string
+	GatewayDomain   string
+	GatewayPassword string
 }
 
 // Event es lo que el control le cuenta al frontend (evento de Wails "rdp:native").

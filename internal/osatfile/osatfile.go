@@ -40,6 +40,10 @@ type Entry struct {
 	Color    string         `json:"color,omitempty"`
 	// Usa las credenciales por defecto del osat que importa.
 	UseDefaultCreds bool `json:"useDefaultCreds,omitempty"`
+	// Solo RDP con gateway: credenciales propias del gateway (la contraseña, en GatewaySecret).
+	GatewayUser            string `json:"gatewayUser,omitempty"`
+	GatewayDomain          string `json:"gatewayDomain,omitempty"`
+	GatewayUseDefaultCreds bool   `json:"gatewayUseDefaultCreds,omitempty"`
 	// Solo SSH.
 	ForwardAgent   bool              `json:"forwardAgent,omitempty"`
 	InitialCommand string            `json:"initialCommand,omitempty"`
@@ -49,9 +53,10 @@ type Entry struct {
 	Proxy          string            `json:"proxy,omitempty"`
 	LegacyAlgos    bool              `json:"legacyAlgorithms,omitempty"`
 	// Solo si se exportó con contraseñas y claves.
-	Secret  string `json:"secret,omitempty"`  // contraseña o passphrase de la clave
-	KeyName string `json:"keyName,omitempty"` // nombre del archivo de la clave (id_ed25519, server.ppk…)
-	Key     []byte `json:"key,omitempty"`     // contenido completo de la clave privada
+	Secret        string `json:"secret,omitempty"`        // contraseña o passphrase de la clave
+	GatewaySecret string `json:"gatewaySecret,omitempty"` // contraseña propia del RD Gateway
+	KeyName       string `json:"keyName,omitempty"`       // nombre del archivo de la clave (id_ed25519, server.ppk…)
+	Key           []byte `json:"key,omitempty"`           // contenido completo de la clave privada
 }
 
 // SnippetEntry es un snippet exportado. Group vacío = global.

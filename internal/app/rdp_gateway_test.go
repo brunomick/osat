@@ -98,3 +98,26 @@ func TestRdpErrorMapping(t *testing.T) {
 		t.Fatalf("otro: %v", err)
 	}
 }
+
+// Con usuario propio en el gateway y sin su contraseña, RdpOpen la pide (NEED_SECRET, gatewayPassword) antes de
+// salir; tipeada, va al gateway (acá no escucha: llega hasta el TCP).
+func TestRdpOpenAsksGatewaySecret(t *testing.T) {
+	a := newExportApp(t)
+	rp, err := rdpproxy.New(filepath.Join(t.TempDir(), "rdp_known_certs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.rdp = rp
+	mustSave(t, a, store.Connection{Name: "ts", Protocol: store.ProtoRDP, Host: "srv", User: "admin",
+		Gateway: "127.0.0.1:1", GatewayUser: "gwuser"}, "pw")
+	id := byName(a)["ts"].ID
+	_, err = a.RdpOpen(RdpOpenRequest{ConnectionID: id})
+	var re *remote.Error
+	if !errors.As(err, &re) || re.Code != remote.CodeNeedSecret || re.Data["kind"] != "gatewayPassword" || re.Data["user"] != "gwuser" {
+		t.Fatalf("sin contraseña del gateway: %v", err)
+	}
+	_, err = a.RdpOpen(RdpOpenRequest{ConnectionID: id, GatewaySecret: "pw-gw"})
+	if !errors.As(err, &re) || re.Code != remote.CodeGateway || re.Data["step"] != "tcp" {
+		t.Fatalf("con contraseña del gateway: %v", err)
+	}
+}

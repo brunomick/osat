@@ -38,6 +38,12 @@
   // Credenciales por defecto (Configuración): con la casilla se usan en vez del usuario y la contraseña propios.
   let useDefaults = initial.useDefaultCreds ?? false
   let defaults: DefaultCreds = { user: '', hasSecret: false }
+  // Credenciales del RD Gateway: por defecto, propias o (sin usuario) las mismas que el equipo.
+  let gwUseDefaults = initial.gatewayUseDefaultCreds ?? false
+  let gwUser = initial.gatewayUser ?? ''
+  let gwDomain = initial.gatewayDomain ?? ''
+  let gwSecret = ''
+  let saveGwSecret = initial.id ? !!initial.gatewayHasSecret : true
   let saving = false
   let hostInput: HTMLInputElement
   let uriInput: HTMLInputElement
@@ -49,6 +55,8 @@
   $: ownUser = fields.user && !useDefaults
   $: ownAuth = !useDefaults
   $: hasGateway = fields.gateway && !!gateway.trim()
+  // RDP: credenciales del equipo y gateway, cada uno en su recuadro.
+  $: boxed = fields.gateway
   $: if (hasGateway) jumpId = ''
   // Como en OpenSSH, se llega de una sola forma: salto, ProxyCommand o proxy.
   $: hasProxy = protocol === 'ssh' && (!!proxy.trim() || !!proxyCommand.trim())
@@ -158,6 +166,12 @@
         // Con las por defecto, la contraseña propia (si había) queda guardada por si se desmarca.
         secret: !useDefaults && saveSecret && authType !== 'agent' ? secret : '',
         keepSecret: useDefaults || (saveSecret && authType !== 'agent'),
+        gatewayUseDefaultCreds: hasGateway && gwUseDefaults,
+        gatewayUser: hasGateway && !gwUseDefaults ? gwUser : '',
+        gatewayDomain: hasGateway && !gwUseDefaults ? gwDomain : '',
+        // Como con la del equipo: con las por defecto, la propia (si había) queda guardada por si se desmarca.
+        gatewaySecret: hasGateway && !gwUseDefaults && saveGwSecret && gwUser.trim() ? gwSecret : '',
+        keepGatewaySecret: hasGateway && (gwUseDefaults || (saveGwSecret && !!gwUser.trim())),
       })
       await reloadConnections()
       toast(isEdit ? tr('form.updated') : tr('form.created'), 'success')
@@ -254,30 +268,19 @@
         {$t('form.port')}
         <input type="number" min="1" max="65535" bind:value={port} />
       </label>
-      {#if ownUser}
+      {#if ownUser && !boxed}
         <label class="span2">
           {$t('form.user')}
           <input bind:value={user} required={!defaults.user} placeholder={defaults.user ? $t('form.userDefault', { user: defaults.user }) : ''} />
         </label>
       {/if}
-      <label class:span3={!ownUser}>
+      <label class:span3={!ownUser || boxed}>
         {$t('form.group')}
         <input list="osat-groups" bind:value={group} placeholder={$t('form.groupPlaceholder')} />
         <datalist id="osat-groups">
           {#each groups as g}<option value={g} />{/each}
         </datalist>
       </label>
-      {#if fields.domain}
-        <label class="span3">
-          {$t('form.domain')}
-          <input bind:value={domain} placeholder={$t('form.domainPlaceholder')} />
-        </label>
-        <label class="span3">
-          {$t('form.gateway')}
-          <input bind:value={gateway} placeholder={$t('form.gatewayPlaceholder')} />
-          <span class="muted small">{$t('form.gatewayHelp')}</span>
-        </label>
-      {/if}
       <label class="span3">
         {$t('form.name')}
         <input bind:value={name} placeholder={host ? (fields.user ? `${user}@${host}` : host) : $t('form.namePlaceholder')} />
@@ -285,6 +288,11 @@
     </div>
     {/if}
 
+    <!-- RDP: las credenciales del equipo van en un recuadro; en los demás el contenedor no se nota. -->
+    <svelte:element this={boxed ? 'fieldset' : 'div'} class="creds" class:box={boxed}>
+    {#if boxed}
+      <legend>{$t('form.serverCreds')}</legend>
+    {/if}
     {#if fields.defaults}
       <label class="check">
         <input type="checkbox" bind:checked={useDefaults} />
@@ -297,6 +305,19 @@
           ? $t('form.useDefaultsHelp', { user: defaults.user || '—' })
           : $t('form.useDefaultsNone')}
       </p>
+    {/if}
+
+    {#if boxed && ownUser}
+      <div class="grid">
+        <label class="span2">
+          {$t('form.user')}
+          <input bind:value={user} required={!defaults.user} placeholder={defaults.user ? $t('form.userDefault', { user: defaults.user }) : ''} />
+        </label>
+        <label>
+          {$t('form.domain')}
+          <input bind:value={domain} placeholder={$t('form.domainPlaceholder')} />
+        </label>
+      </div>
     {/if}
 
     {#if ownAuth && fields.auth}
@@ -347,6 +368,60 @@
       </label>
     {:else if ownAuth}
       <p class="muted small">{$t('form.agentHelp')}</p>
+    {/if}
+    </svelte:element>
+
+    {#if fields.gateway}
+      <fieldset class="box">
+        <legend>{$t('form.gwBox')}</legend>
+        <label class="field">
+          {$t('form.gateway')}
+          <input bind:value={gateway} placeholder={$t('form.gatewayPlaceholder')} />
+          <span class="muted small">{$t('form.gatewayHelp')}</span>
+        </label>
+      {#if hasGateway}
+        <span class="sub">{$t('form.gwCreds')}</span>
+        <label class="check">
+          <input type="checkbox" bind:checked={gwUseDefaults} />
+          {$t('form.useDefaults')}
+        </label>
+        {#if gwUseDefaults}
+          <p class="muted small">
+            {defaults.user || defaults.hasSecret
+              ? $t('form.useDefaultsHelp', { user: defaults.user || '—' })
+              : $t('form.useDefaultsNone')}
+          </p>
+        {:else}
+          <div class="grid">
+            <label class="span2">
+              {$t('form.user')}
+              <input bind:value={gwUser} placeholder={$t('form.gwUserPlaceholder')} autocomplete="off" />
+            </label>
+            <label>
+              {$t('form.domain')}
+              <input bind:value={gwDomain} />
+            </label>
+          </div>
+          {#if gwUser.trim()}
+            <label class="field">
+              {$t('form.authPassword')}
+              <input
+                type="password"
+                bind:value={gwSecret}
+                placeholder={isEdit && initial.gatewayHasSecret ? $t('form.secretSaved') : ''}
+                autocomplete="new-password"
+              />
+            </label>
+            <label class="check">
+              <input type="checkbox" bind:checked={saveGwSecret} />
+              {$t('form.saveSecret')}
+            </label>
+          {:else}
+            <p class="muted small">{$t('form.gwSameHelp')}</p>
+          {/if}
+        {/if}
+      {/if}
+      </fieldset>
     {/if}
 
     <label class="field">
@@ -565,5 +640,30 @@
   }
   .del {
     color: var(--danger);
+  }
+  .creds {
+    display: contents;
+  }
+  .box {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    margin: 0;
+    padding: 10px 14px 14px;
+    border: 1px solid var(--border);
+  }
+  .box legend {
+    padding: 0 4px;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .sub {
+    margin-top: 4px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    color: var(--text-2);
+    font-size: 12px;
   }
 </style>

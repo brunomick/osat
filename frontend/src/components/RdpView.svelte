@@ -173,6 +173,9 @@
 
   // Contraseñas del salto (ProxyJump) pedidas en el momento, por id de conexión.
   const jumpSecrets: JumpSecrets = {}
+  // Contraseña propia del RD Gateway pedida en el momento (y si guardarla cuando el gateway la acepte).
+  let gwSecret = ''
+  let gwSave = false
 
   async function connect(secret = '', save = false): Promise<void> {
     // Por un RD Gateway puede haber que aprobar el ingreso en el celular: se avisa.
@@ -180,10 +183,15 @@
     setState('connecting', gateway ? tr('rdp.gatewayWaiting', { gateway }) : '')
     let s: RdpSession
     try {
-      s = await api.rdpOpen({ connectionId: tab.connId, secret, jumpSecrets })
+      s = await api.rdpOpen({ connectionId: tab.connId, secret, gatewaySecret: gwSecret, jumpSecrets })
     } catch (e) {
       if (destroyed) return
       return handleOpenError(e, secret, save)
+    }
+    // El gateway ya aceptó su contraseña: se guarda si se pidió.
+    if (gwSecret && gwSave) {
+      gwSave = false
+      api.rdpSaveGatewaySecret(tab.connId, gwSecret).then(reloadConnections).catch(() => {})
     }
     // El backend guardó las contraseñas del salto que se pidieron con "guardar".
     if (Object.values(jumpSecrets).some((j) => j.save)) reloadConnections()
@@ -252,6 +260,9 @@
     if (destroyed) return
     if (jump === 'retry') return connect(secret, save)
     if (jump === 'cancel') return setState('disconnected', tr('term.cancelled'))
+    // Credenciales propias del gateway: se pide su contraseña, conservando la del equipo ya tipeada.
+    if (k?.code === 'NEED_SECRET' && d.kind === 'gatewayPassword') return askGatewayAndConnect(secret, save, d.user ?? '')
+    if (k?.code === 'AUTH_FAILED' && d.separate === '1') return askGatewayAndConnect(secret, save, d.user ?? '', codedText(k))
     if (k?.code === 'NEED_SECRET') return askAndConnect()
     if (k?.code === 'AUTH_FAILED') return askAndConnect(codedText(k)) // el gateway rechazó la contraseña
     if (k?.code === 'RDPCERT_UNKNOWN' || k?.code === 'RDPCERT_MISMATCH') {
@@ -311,6 +322,21 @@
     if (destroyed) return
     if (r) return connect(r.secret, r.save)
     setState('disconnected', tr('term.cancelled'))
+  }
+
+  async function askGatewayAndConnect(secret: string, save: boolean, user: string, problem = ''): Promise<void> {
+    const c = get(connections).find((x) => x.id === tab.connId)
+    const who = `${user}@${c?.gateway ?? ''}`
+    const r = await askSecret({
+      title: tr('rdp.connectTo', { title: tab.title }),
+      message: problem ? `${problem} ${who}` : who,
+      label: tr('rdp.gwPassword'),
+    })
+    if (destroyed) return
+    if (!r) return setState('disconnected', tr('term.cancelled'))
+    gwSecret = r.secret
+    gwSave = r.save
+    return connect(secret, save)
   }
 
   function isIronError(e: unknown): e is IronError {

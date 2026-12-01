@@ -49,6 +49,11 @@ export interface Connection {
   favOrder?: number
   /** Usa el usuario y la contraseña por defecto (Configuración) en vez de los suyos. */
   useDefaultCreds?: boolean
+  /** Solo RDP con gateway: credenciales propias del gateway. Sin usuario ni gatewayUseDefaultCreds, usa las del equipo. */
+  gatewayUser?: string
+  gatewayDomain?: string
+  gatewayHasSecret?: boolean
+  gatewayUseDefaultCreds?: boolean
   hasSecret: boolean
   createdAt?: number
   updatedAt?: number
@@ -57,6 +62,9 @@ export interface Connection {
 export interface ConnectionInput extends Connection {
   secret: string
   keepSecret: boolean
+  /** Contraseña propia del gateway; vacía con keepGatewaySecret conserva la guardada. */
+  gatewaySecret: string
+  keepGatewaySecret: boolean
 }
 
 /** Credenciales por defecto: las usan las conexiones marcadas y, si les falta, las que no tienen usuario o contraseña. */
@@ -336,6 +344,8 @@ export interface ImportItem {
   user: string
   domain?: string
   gateway?: string
+  gatewayUser?: string
+  gatewayDomain?: string
   authType: AuthType
   keyPath?: string
   /** Nombre de la conexión de salto (ProxyJump), que se enlaza al importar. */
@@ -886,10 +896,16 @@ export const api = {
   /** Crea una clave ed25519 en ~/.ssh (nunca pisa una que exista). */
   generateSSHKey: (name: string, passphrase: string): Promise<{ path: string; publicKey: string }> => app().GenerateSSHKey(name, passphrase),
   answerAgentConfirm: (id: string, decision: 'once' | 'session' | 'deny'): Promise<void> => app().AnswerAgentConfirm(id, decision),
-  rdpOpen: (r: { connectionId: string; secret: string; jumpSecrets?: Record<string, { secret: string; save: boolean }> }): Promise<RdpSession> =>
+  rdpOpen: (r: {
+    connectionId: string
+    secret: string
+    gatewaySecret?: string
+    jumpSecrets?: Record<string, { secret: string; save: boolean }>
+  }): Promise<RdpSession> =>
     app().RdpOpen(r),
   rdpTrustCert: (hostPort: string, fingerprint: string): Promise<void> => app().RdpTrustCert(hostPort, fingerprint),
   rdpSaveSecret: (connectionId: string, secret: string): Promise<void> => app().RdpSaveSecret(connectionId, secret),
+  rdpSaveGatewaySecret: (connectionId: string, secret: string): Promise<void> => app().RdpSaveGatewaySecret(connectionId, secret),
   rdpClose: (id: string): Promise<void> => app().RdpClose(id),
   /** Qué archivos hay en el portapapeles del sistema (solo Windows; kind '' si ninguno). */
   clipboardFiles: (): Promise<ClipboardFilesInfo> => app().ClipboardFiles(),
@@ -902,6 +918,7 @@ export const api = {
     tabId: string
     connectionId: string
     secret: string
+    gatewaySecret?: string
     jumpSecrets?: Record<string, { secret: string; save: boolean }>
     bounds: BrowserBounds
     scale: number

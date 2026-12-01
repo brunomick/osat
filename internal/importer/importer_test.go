@@ -260,3 +260,18 @@ func TestMRemoteNGGatewayOwnCreds(t *testing.T) {
 		t.Fatalf("%+v %v", it, r.Skipped)
 	}
 }
+
+// Con RDGatewayUseConnectionCredentials="No" y usuario propio, se importan usuario, dominio y contraseña del
+// gateway (heredados de la carpeta) y no hay aviso.
+func TestMRemoteNGGatewayOwnCredsImported(t *testing.T) {
+	pw := mrEncrypt(t, true, mremotengDefaultPassword, "pw-gw")
+	r := scanMR(t, `<Node Name="Empresa" Type="Container" RDGatewayUsername="gwuser" RDGatewayDomain="GWDOM" RDGatewayPassword="`+pw+`">
+		<Node Name="ts" Type="Connection" Hostname="ts.corp" Protocol="RDP" Username="u"
+			RDGatewayUsageMethod="Always" RDGatewayHostname="rds.corp" RDGatewayUseConnectionCredentials="No"
+			InheritRDGatewayUsername="true" InheritRDGatewayDomain="true" InheritRDGatewayPassword="true" />
+	</Node>`)
+	it := byName(t, r.Items, "ts")
+	if it.GatewayUser != "gwuser" || it.GatewayDomain != "GWDOM" || it.GatewaySecret != "pw-gw" || len(skippedFor(r, "ts")) != 0 {
+		t.Fatalf("%+v %v", it, r.Skipped)
+	}
+}
