@@ -44,9 +44,15 @@ jobs:
         shell: bash
         run: go vet -tags "${{ runner.os == 'Linux' && 'webkit2_41' || '' }}" ./...
 
+      # Los tests que fallan salen también como anotaciones (se ven en el resumen de la ejecución).
       - name: go test
         shell: bash
-        run: go test -count=1 -tags "${{ runner.os == 'Linux' && 'webkit2_41' || '' }}" ./internal/...
+        run: |
+          set +e
+          go test -count=1 -tags "${{ runner.os == 'Linux' && 'webkit2_41' || '' }}" ./internal/... 2>&1 | tee "$RUNNER_TEMP/gotest.log"
+          s=${PIPESTATUS[0]}
+          grep -E -A2 -- '--- FAIL|^panic:' "$RUNNER_TEMP/gotest.log" | grep -v '^--$' | head -n 10 | sed 's/^/::error::/'
+          exit "$s"
 
   frontend:
     runs-on: ubuntu-24.04
