@@ -60,6 +60,7 @@ function recreatable(t: Tab): boolean {
   if (t.kind === 'editor' && t.dirty) return false
   if ((t.kind === 'editor' || t.kind === 'repo') && !t.path) return false
   if (t.kind === 'site' && !t.url) return false
+  if (t.kubeShell) return false // una terminal de contenedor depende de la pestaña del cluster abierta
   return true
 }
 

@@ -45,6 +45,7 @@ type App struct {
 	store *store.Store
 	hk    *remote.HostKeys
 	mgr   *remote.Manager
+	kube  *remote.Kube // clusters de Kubernetes (app_kube.go)
 	rdp   *rdpproxy.Proxy
 	vnc   *vncproxy.Proxy
 	lock  *applock.Lock // bloqueo con contraseña (app_lock.go)
@@ -98,6 +99,7 @@ func NewApp(cfg settings.Settings) (*App, error) {
 		}
 	}
 	a.mgr = remote.NewManager(st, hk, emit)
+	a.kube = remote.NewKube(a.mgr, filepath.Join(st.Dir(), "kube.json"))
 	a.initBrowser(st.Dir(), emit)
 	remote.SetOptions(termOptions(cfg))
 	a.initBridge(st.Dir())
@@ -139,6 +141,7 @@ func (a *App) shutdown(ctx context.Context) {
 	a.bridge.srv.Stop()
 	a.closeBrowser()
 	a.closeRdpNative()
+	a.kube.CloseAll()
 	a.mgr.CloseAll()
 	a.rdp.CloseAll()
 	a.vnc.CloseAll()

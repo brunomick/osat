@@ -74,6 +74,13 @@ describe('snapshot', () => {
     const s = snapshot([tab('a', { kind: 'editor' }), tab('b', { kind: 'repo' }), tab('c', {})], pane('p', ['a', 'b', 'c']))
     expect(s.tabs.map((t) => t.title)).toEqual(['c'])
   })
+  it('omite las pestañas de cluster y las terminales de contenedor', () => {
+    const s = snapshot(
+      [tab('a', { kind: 'kube', kube: { kind: 'local', context: 'prod' } }), tab('b', { connId: 'local', kubeShell: { cluster: 'x', ns: 'n', pod: 'p', container: '' } }), tab('c', {})],
+      pane('p', ['a', 'b', 'c']),
+    )
+    expect(s.tabs.map((t) => t.title)).toEqual(['c'])
+  })
   it('nunca guarda sesiones, contraseñas ni estado de la pestaña', () => {
     const allowed = ['ref', 'kind', 'connId', 'title', 'color', 'shell', 'initialDir', 'cwd', 'path', 'url']
     for (const t of snap.tabs) expect(Object.keys(t).filter((k) => !allowed.includes(k))).toEqual([])

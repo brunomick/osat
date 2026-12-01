@@ -26,6 +26,11 @@ export interface ConnectOptions {
  */
 export async function connectTab(tab: Tab, cols = 120, rows = 32, opts: ConnectOptions = {}): Promise<SessionInfo> {
   const interactive = opts.interactive ?? true
+  // Terminal dentro de un contenedor: el cluster ya lo abrió su pestaña.
+  if (tab.kind === 'terminal' && tab.kubeShell) {
+    const k = tab.kubeShell
+    return api.kubeOpenShell(k.cluster, k.ns, k.pod, k.container, cols, rows)
+  }
   // Terminal de este equipo: no hay servidor, contraseña ni huella que resolver.
   if (tab.kind === 'terminal' && tab.connId === LOCAL) {
     return api.openLocalTerminal(tab.shell ?? '', tab.initialDir ?? '', cols, rows)

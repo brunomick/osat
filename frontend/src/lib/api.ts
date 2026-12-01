@@ -529,6 +529,196 @@ export interface K8sItem {
   ports: { port: number; name?: string }[]
 }
 
+// ---------- Kubernetes (pestaña de cluster: internal/remote/kube*.go) ----------
+
+export type KubeSourceKind = 'local' | 'bastion' | 'server'
+
+export interface KubeContext {
+  name: string
+  cluster: string
+  server: string
+  namespace: string
+  user: string
+  current: boolean
+  prod: boolean
+  /** Conexión SSH por la que se llega (bastión). */
+  via?: string
+}
+
+export interface KubeServerEntry {
+  connId: string
+  name: string
+  prod: boolean
+}
+
+export interface KubeContexts {
+  contexts: KubeContext[]
+  servers: KubeServerEntry[]
+  /** Ruta del kubectl de esta PC ("" = no está). */
+  kubectl: string
+  error?: string
+}
+
+export interface KubeOpenRequest extends ConnectRequest {
+  kind: KubeSourceKind
+  context: string
+}
+
+export interface KubeCluster {
+  id: string
+  kind: KubeSourceKind
+  context: string
+  title: string
+  prod: boolean
+  namespace: string
+  namespaces: string[]
+}
+
+export interface KubeProblem {
+  code: string
+  severity: 'bad' | 'warn'
+  pod?: string
+  container?: string
+  detail?: string
+  since?: string
+  count?: number
+  limit?: string
+  /** Todos los pods con el mismo problema. */
+  pods?: string[]
+}
+
+export interface KubePod {
+  name: string
+  phase: string
+  ready: boolean
+  restarts: number
+  node: string
+  ip: string
+  started: string
+  containers: string[]
+  ports: number[] | null
+  problem?: KubeProblem
+}
+
+export interface KubeService {
+  name: string
+  type: string
+  ports: { port: number; name?: string; nodePort?: number }[]
+}
+
+export interface KubeApp {
+  id: string
+  kind: string
+  name: string
+  role: 'app' | 'database' | 'cache' | 'queue' | 'cron' | 'job' | 'daemon' | 'pod'
+  image: string
+  version: string
+  desired: number
+  ready: number
+  health: 'ok' | 'warn' | 'bad' | 'idle'
+  problems: KubeProblem[]
+  pods: KubePod[]
+  services: KubeService[]
+  urls: string[]
+  disks: { name: string; size: string; status: string }[]
+  containers: string[]
+  schedule?: string
+  suspended?: boolean
+  lastRun?: string
+  lastOk?: string
+  memLimit?: string
+  created?: string
+}
+
+export interface KubeOverview {
+  namespace: string
+  apps: KubeApp[]
+  partial?: string[]
+  at: string
+}
+
+export interface KubeChange {
+  time: string
+  type: 'rollout' | 'restart' | 'warning' | 'scale' | 'event'
+  object: string
+  reason: string
+  message: string
+  count?: number
+  image?: string
+}
+
+export interface KubeFinding {
+  severity: 'bad' | 'warn' | 'info' | 'save'
+  code: string
+  object: string
+  container?: string
+  params?: Record<string, string>
+}
+
+export interface KubeScan {
+  namespace: string
+  findings: KubeFinding[]
+  cpuRequested: number
+  cpuUsed: number
+  memRequested: number
+  memUsed: number
+  metrics: boolean
+  at: string
+}
+
+export interface KubeAction {
+  action: 'restart' | 'undo' | 'scale' | 'memory' | 'runCron' | 'deletePod'
+  namespace: string
+  target: string
+  container?: string
+  replicas?: number
+  memory?: string
+  revision?: number
+  reason?: string
+}
+
+export interface KubeProposal {
+  id: string
+  action: KubeAction
+  command: string
+  at: string
+}
+
+export interface KubeRevision {
+  revision: number
+  image: string
+  created: string
+  current: boolean
+}
+
+export interface KubeLogRequest {
+  namespace: string
+  target: string
+  container?: string
+  previous?: boolean
+  follow?: boolean
+  tail?: number
+}
+
+export interface KubeForward {
+  id: string
+  namespace: string
+  target: string
+  port: number
+  localPort: number
+  status: 'running' | 'error'
+  error?: string
+}
+
+export interface KubeFile {
+  name: string
+  dir: boolean
+  link?: string
+  size: number
+  mode: string
+  modified: string
+}
+
 export interface FileEntry {
   name: string
   path: string
@@ -1051,6 +1241,37 @@ export const api = {
     app().GitFileAt(sessionId, root, ref, path),
   k8sNamespaces: (sessionId: string): Promise<K8sNamespaces> => app().K8sNamespaces(sessionId),
   k8sResources: (sessionId: string, namespace: string): Promise<K8sItem[]> => app().K8sResources(sessionId, namespace),
+  kubeContexts: (): Promise<KubeContexts> => app().KubeContexts(),
+  kubeSetContextPrefs: (name: string, via: string, prod: boolean): Promise<void> => app().KubeSetContextPrefs(name, via, prod),
+  kubeKubeconfig: (): Promise<string> => app().KubeKubeconfig(),
+  kubeSetKubeconfig: (path: string): Promise<void> => app().KubeSetKubeconfig(path),
+  kubeAddServer: (connId: string, add: boolean, prod: boolean): Promise<void> => app().KubeAddServer(connId, add, prod),
+  kubeOpen: (req: KubeOpenRequest): Promise<KubeCluster> => app().KubeOpen(req),
+  kubeClose: (id: string): Promise<void> => app().KubeClose(id),
+  kubeSetShared: (id: string, on: boolean): Promise<void> => app().KubeSetShared(id, on),
+  kubeOverview: (id: string, ns: string): Promise<KubeOverview> => app().KubeOverview(id, ns),
+  kubeChanges: (id: string, ns: string, hours: number): Promise<KubeChange[]> => app().KubeChanges(id, ns, hours),
+  kubeScan: (id: string, ns: string): Promise<KubeScan> => app().KubeScan(id, ns),
+  kubeRevisions: (id: string, ns: string, name: string): Promise<KubeRevision[]> => app().KubeRevisions(id, ns, name),
+  kubeActionPreview: (id: string, a: KubeAction): Promise<string> => app().KubeActionPreview(id, a),
+  kubeActionRun: (id: string, a: KubeAction): Promise<string> => app().KubeActionRun(id, a),
+  /** Los logs llegan como eventos kube:log:<logId> (string[]) y kube:logend:<logId> (error o ""). */
+  kubeLogsStart: (id: string, req: KubeLogRequest): Promise<string> => app().KubeLogsStart(id, req),
+  kubeLogsStop: (logId: string): Promise<void> => app().KubeLogsStop(logId),
+  kubeOpenShell: (id: string, ns: string, pod: string, container: string, cols: number, rows: number): Promise<SessionInfo> =>
+    app().KubeOpenShell(id, ns, pod, container, cols, rows),
+  kubeForwardStart: (id: string, ns: string, target: string, port: number, localPort: number): Promise<KubeForward> =>
+    app().KubeForwardStart(id, ns, target, port, localPort),
+  kubeForwardStop: (fid: string): Promise<void> => app().KubeForwardStop(fid),
+  kubeForwards: (id: string): Promise<KubeForward[]> => app().KubeForwards(id),
+  kubeFiles: (id: string, ns: string, pod: string, container: string, dir: string): Promise<KubeFile[]> =>
+    app().KubeFiles(id, ns, pod, container, dir),
+  kubeReadFile: (id: string, ns: string, pod: string, container: string, path: string): Promise<string> =>
+    app().KubeReadFile(id, ns, pod, container, path),
+  /** "" = se canceló. */
+  kubeDownload: (id: string, ns: string, pod: string, container: string, path: string): Promise<string> =>
+    app().KubeDownload(id, ns, pod, container, path),
+  kubeNodeAddresses: (id: string, node: string): Promise<string[]> => app().KubeNodeAddresses(id, node),
   /** Busca en dir y sus subcarpetas (nombre con comodines; contains = texto del contenido, opcional). Devuelve la carpeta real
    * donde busca; los resultados llegan como eventos search:results:<searchId> (FileEntry[], size -1 = no se sabe, mode '?' =
    * no se sabe si es carpeta) y search:done:<searchId> (SearchDone). Suscribirse antes de llamar. */

@@ -90,6 +90,7 @@ type bridgeState struct {
 
 func (a *App) initBridge(dir string) {
 	b := &bridgeState{path: filepath.Join(dir, "bridge.json"), srv: bridge.New(a.mgr)}
+	b.srv.SetClusters(a.kube)
 	data, err := os.ReadFile(b.path)
 	if err == nil {
 		if err := json.Unmarshal(data, &b.set); err != nil {

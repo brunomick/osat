@@ -109,6 +109,10 @@ Herramientas:
 | `run_command` | Corre cualquier otro comando | **pide permiso** |
 | `send_input` | Escribe teclas o texto en la terminal | **pide permiso** |
 | `interrupt` | Manda Ctrl+C | **pide permiso** |
+| `k8s_list_clusters`, `k8s_overview`, `k8s_describe`, `k8s_logs`, `k8s_changes`, `k8s_scan` | Miran un cluster de Kubernetes compartido desde su pestaña | corre sin preguntar |
+| `k8s_propose_change` | Propone una acción (no la corre): aparece en la pestaña del cluster y la aplica la persona | corre sin preguntar |
+
+- **Clusters de Kubernetes**: solo se ven los compartidos con el botón *Compartir con Claude* de su pestaña (mientras la pestaña está abierta). Las herramientas nunca cambian el cluster. osat tapa los valores de las variables de entorno en `k8s_describe` y lo que parece un secreto en los logs y eventos (`RedactSecrets`: claves como `password=`, `Bearer`, JWT, claves de AWS, usuario y contraseña en URLs); no se pueden describir Secrets ni ConfigMaps, y la revisión solo informa el nombre de una variable sospechosa. Una propuesta se valida igual que una acción de la pestaña y llega como evento `kube:proposal:<cluster>` con el comando exacto.
 
 - `run_readonly_command` solo acepta comandos que osat puede verificar (`ls`, `cat`, `grep`, `ps`, `df`, `docker ps`, `git --no-pager log`...). Rechaza encadenar comandos, redirigir, `sudo`, rutas explícitas y todo lo que toque claves o contraseñas (también partido con comillas, como `~/'.ss'h`); si dudan, el comando se rechaza y hay que usar `run_command`. En `kubectl`, `docker`, `systemctl`, `ip` y `getent`, antes del subcomando solo se aceptan opciones sin valor: en `kubectl -n get delete ns x`, `get` es el valor de `-n` y el subcomando de verdad es `delete`. Las reglas son las de un shell POSIX, así que en PowerShell y cmd (de esta PC o de un servidor Windows por SSH) `run_readonly_command` se rechaza siempre y hay que usar `run_command`.
 - Antes de tipear un comando (`run_readonly_command` o `run_command`), osat borra lo que haya quedado escrito sin ejecutar en la línea del prompt (`Ctrl+E Ctrl+U`; `Esc` en PowerShell y cmd), así el comando nunca se suma a algo a medio escribir.
@@ -223,6 +227,8 @@ internal/web                navegador integrado: sitios locales que sirven una c
 internal/remote/web.go      carpetas del servidor por SFTP y puertos del servidor por la conexión SSH (para internal/web)
 internal/portfwd            reenvío de puertos: escucha en loopback y pasa cada conexión a un destino (la conexión SSH)
 internal/remote/forwards.go reenvíos en marcha de cada pestaña; k8s.go: kubectl del servidor (listas y port-forward)
+internal/remote/kube*.go    pestaña de cluster: el "motor" kubectl (kube.go: local, por un bastión o del servidor), aplicaciones y problemas (kube_apps.go), acciones (kube_actions.go), logs, ¿qué cambió?, revisión, secretos y archivos (kube_tools.go), terminal y reenvíos (kube_session.go) y herramientas del puente (kube_bridge.go)
+internal/bridge/kube.go     herramientas k8s_* del puente (solo miran y proponen)
 internal/store/forwards.go  reenvíos guardados por conexión (forwards.json), con validación estricta
 internal/store/snippets.go  snippets guardados (snippets.json): comandos con variables, globales o de un grupo
 internal/store/workspaces.go espacios de trabajo (workspaces.json): la última sesión y los guardados con nombre
@@ -233,7 +239,7 @@ frontend/src/lib            api (bindings tipados), stores, diálogos, flujo de 
 frontend/src/components     Sidebar, TabBar, TerminalView, SftpView, RepoView, BrowserView, Transfers, etc.
 ```
 
-Los datos se guardan en `%APPDATA%\osat\` (Windows), `~/Library/Application Support/osat/` (macOS) o `~/.config/osat/` (Linux): `connections.json` (conexiones y grupos), `forwards.json` (reenvíos de puertos), `snippets.json` (snippets de comandos), `workspaces.json` (la última sesión y los workspaces con nombre; si está dañado se aparta como `workspaces.json.bak` y se empieza sin ellos), `settings.json` (ajustes; si está dañado se usan los valores por defecto y se aparta como `settings.json.bak`), `known_hosts`, `bridge.json` (puente con Claude Code, solo legible por tu usuario) y `version` (la última versión que se abrió, para las novedades). En la subcarpeta `logs/` está el log de osat (`osat.log`): arranque y cierre, conexiones y saltos, huellas de host, transferencias, reenvíos, escritorio remoto, puente con Claude, errores del frontend y cierres inesperados. Rota al llegar a 5 MB y guarda hasta 3 archivos viejos (`osat.1.log` a `osat.3.log`). Nunca registra contraseñas, frases de claves ni tokens, ni lo que se escribe o se ve en una terminal. En *Acerca de*, **Abrir carpeta de logs** la abre y **Copiar información de diagnóstico** copia la versión, el sistema, la carpeta de datos y las últimas 200 líneas del log. Las carpetas fijadas y sus nombres se guardan en el almacenamiento local de la ventana.
+Los datos se guardan en `%APPDATA%\osat\` (Windows), `~/Library/Application Support/osat/` (macOS) o `~/.config/osat/` (Linux): `connections.json` (conexiones y grupos), `forwards.json` (reenvíos de puertos), `snippets.json` (snippets de comandos), `workspaces.json` (la última sesión y los workspaces con nombre; si está dañado se aparta como `workspaces.json.bak` y se empieza sin ellos), `settings.json` (ajustes; si está dañado se usan los valores por defecto y se aparta como `settings.json.bak`), `known_hosts`, `bridge.json` (puente con Claude Code, solo legible por tu usuario), `kube.json` (Kubernetes: kubeconfig elegido, bastión y marca de producción de cada contexto, servidores agregados; sin secretos) y `version` (la última versión que se abrió, para las novedades). En la subcarpeta `logs/` está el log de osat (`osat.log`): arranque y cierre, conexiones y saltos, huellas de host, transferencias, reenvíos, escritorio remoto, puente con Claude, errores del frontend y cierres inesperados. Rota al llegar a 5 MB y guarda hasta 3 archivos viejos (`osat.1.log` a `osat.3.log`). Nunca registra contraseñas, frases de claves ni tokens, ni lo que se escribe o se ve en una terminal. En *Acerca de*, **Abrir carpeta de logs** la abre y **Copiar información de diagnóstico** copia la versión, el sistema, la carpeta de datos y las últimas 200 líneas del log. Las carpetas fijadas y sus nombres se guardan en el almacenamiento local de la ventana.
 
 > La app antes se llamaba **Kairos**. Al arrancar, si existe la carpeta de datos `Kairos` y todavía no hay una `osat`, se mueve automáticamente. Las contraseñas guardadas en el keyring con el servicio `kairos` se pasan a `osat` la primera vez que se usan.
 
@@ -281,6 +287,15 @@ Los datos se guardan en `%APPDATA%\osat\` (Windows), `~/Library/Application Supp
   - *Kubernetes*: se corre `kubectl port-forward -n NS RECURSO :PUERTO --address 127.0.0.1` en el servidor con una PTY (así, al cerrar, kubectl recibe el aviso y no queda corriendo), se lee el puerto que eligió y se reenvía ese. Nombres de namespace y recurso se validan estrictamente (`store.Forward.Validate`) antes de llegar a ningún comando.
   - Si `kubectl` termina (pod reiniciado o borrado), el reenvío queda en error con lo último que dijo; no se reintenta solo.
 
+- **Pestaña de cluster** (`KubeView.svelte`, `KubeSidebar.svelte`, `internal/remote/kube*.go`): todo pasa por `kubectl`, en uno de tres lugares (`kubeRunner`):
+  - *local*: el `kubectl` de esta PC con `--context` (y `--kubeconfig` si se eligió otro). Se busca en el `PATH` y donde lo dejan Docker Desktop, Rancher Desktop, winget y Homebrew; su carpeta se suma al `PATH` para que encuentre los plugins de inicio de sesión. En Windows corre sin ventana.
+  - *bastion*: igual, con `HTTPS_PROXY=socks5://127.0.0.1:<puerto>` hacia un `portfwd.ListenSOCKS` que abre los destinos por la conexión SSH elegida (`kube.json`), como mongosh.
+  - *server*: el `kubectl` de un servidor, por una conexión SSH propia; los argumentos van entre comillas simples. Lo que sigue corriendo (logs con `-f`) usa una PTY, así `kubectl` termina al cerrar.
+  - Cada pestaña abre su cluster (`KubeOpen`) y lo cierra al cerrarse, con sus logs y reenvíos. Nombres, namespaces, contextos, rutas y cantidades se validan antes de llegar a la línea de comandos. Las acciones son una lista cerrada (`KubeAction`: restart, undo, scale, memory, runCron, deletePod), sin "aplicar YAML", y la pestaña muestra el comando exacto antes de correrlo; en producción además hay que escribir el namespace.
+  - La vista por aplicación pide los tipos juntos (`kubectl get deployments,statefulsets,…,persistentvolumeclaims -o json`); si eso falla por permisos, los pide de a uno y avisa cuáles faltan. Los pods se agrupan por sus dueños (ReplicaSet → Deployment, Job → CronJob), los servicios por selector y los ingress por servicio. Los problemas son códigos (`oom`, `crashloop`, `imagepull`…) que el frontend explica; el mismo problema en varios pods sale una vez.
+  - Terminal en un contenedor: `kubectl exec -it … -- sh -c` (bash si está, si no sh) en una terminal de esta PC (`localterm.StartProgramEnv`) o del servidor. Archivos: `ls -la`, `head -c` y `cat` del contenedor (las imágenes mínimas no los tienen y se avisa). Reenvío: `kubectl port-forward` en esta PC, o el de `k8s.go` en el servidor.
+  - Prueba sin cluster: los tests de `kube_test.go` y `kube_bridge_test.go` usan respuestas de `kubectl` armadas a mano (y un motor falso).
+
 ## Tests
 
 ```bash
@@ -297,7 +312,7 @@ OSAT_E2E_HOST=127.0.0.1 OSAT_E2E_PORT=22 OSAT_E2E_USER=usuario OSAT_E2E_PASS=cla
 
 ## Ideas para próximas versiones
 
-- Kubernetes directo desde esta PC con kubeconfig, sin pasar por el servidor
+- Kubernetes: actualizaciones en vivo (watch) en lugar de consultar cada 15 segundos, Helm, editar YAML y métricas en el tiempo
 
 ## Contribuir
 

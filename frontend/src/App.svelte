@@ -12,6 +12,7 @@
   import BrowserView from './components/BrowserView.svelte'
   import SiteView from './components/SiteView.svelte'
   import PortsView from './components/PortsView.svelte'
+  import KubeView from './components/KubeView.svelte'
   import Icon from './lib/Icon.svelte'
   import LocalView from './components/LocalView.svelte'
   import Transfers from './components/Transfers.svelte'
@@ -430,6 +431,8 @@
               <SiteView {tab} active={!!place?.visible} />
             {:else if tab.kind === 'ports'}
               <PortsView {tab} />
+            {:else if tab.kind === 'kube'}
+              <KubeView {tab} active={!!place?.visible} />
             {:else if tab.kind === 'settings'}
               <SettingsView {tab} />
             {:else if tab.kind === 'import'}

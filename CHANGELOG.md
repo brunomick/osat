@@ -6,6 +6,22 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Agregado
+
+- **Kubernetes desde esta PC**: la barra lateral tiene una sección *Kubernetes* con los contextos del kubeconfig de tu PC (con el `kubectl` de tu PC; también anda con los plugins de inicio de sesión de EKS, GKE y AKS) y los servidores que agregues por su `kubectl`. Un contexto privado puede ir **por un bastión**: `kubectl` sale por un proxy SOCKS que osat lleva por esa conexión SSH, sin VPN. Los que parecen de producción (o que marques así) se ven con un borde rojo y piden confirmación doble, escribiendo el namespace.
+- **Pestaña de cluster pensada para quien no vive en Kubernetes**:
+  - Las **aplicaciones** del namespace (Deployment, StatefulSet, DaemonSet, CronJob, Job) con sus pods, servicios, direcciones (ingress) y discos, y el estado en palabras: "se reinicia porque se queda sin memoria: usa más de los 512Mi", con el término técnico al lado.
+  - **Arreglos a un clic** según el problema (darle más memoria, volver a la versión anterior, reiniciar, borrar una copia), además de escalar, ver y volver a versiones anteriores y ejecutar un cron. Siempre se muestra antes el comando exacto de `kubectl`.
+  - **Logs en vivo** de un pod o de todos los de una aplicación (con filtro, pausa y "ver por qué se cayó", el intento anterior).
+  - **Terminal dentro de un contenedor** en una pestaña.
+  - **Archivos del contenedor**: navegar, ver y bajar.
+  - **Abrir en mi PC**: reenvío de puerto de un servicio o pod que abre el navegador o copia la cadena de conexión de la base de datos.
+  - **SSH al nodo** si está guardado como conexión.
+  - **¿Qué cambió?**: línea de tiempo con versiones nuevas, reinicios, cambios de copias y avisos de Kubernetes.
+  - **Revisión**: problemas, secretos escritos en variables de entorno, límites de memoria y chequeos de salud que faltan, imágenes `latest`, contenedores privilegiados, certificados de cert-manager por vencer, nodos con problemas y, con metrics-server, CPU y memoria pedidas contra usadas.
+  - **Vista avanzada** por tipo de recurso.
+- **Clusters compartidos con Claude Code**: desde la pestaña del cluster se comparte con el puente. Claude ve las aplicaciones, describe objetos, lee logs, la línea de tiempo y la revisión (con los valores de variables de entorno y lo que parece un secreto tapados por osat; nunca Secrets ni ConfigMaps) y **propone** cambios con `k8s_propose_change`. La propuesta aparece en la pestaña con su explicación y el comando, y la aplicás vos. *Preguntarle a Claude* copia una pregunta lista para pegar.
+
 ## [1.4.0-beta.1] - 2026-12-01
 
 Versión beta: trae cambios que todavía se están probando.

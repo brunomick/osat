@@ -46,7 +46,8 @@ type Terminals interface {
 
 // Server es el servidor MCP.
 type Server struct {
-	terms Terminals
+	terms    Terminals
+	clusters Clusters // clusters de Kubernetes compartidos (ver kube.go)
 	// auto: el usuario dejó que Claude corra lo que quiera sin pedirle permiso
 	// (ver SetAuto). Cambia lo que se le dice al modelo y que no se le exija
 	// explicar cada comando; el permiso en sí lo pide (o no) Claude Code.
@@ -68,7 +69,7 @@ func (s *Server) SetAuto(on bool) { s.auto.Store(on) }
 // instructions es lo que ve el modelo al conectarse.
 func (s *Server) instructions() string {
 	const head = "These are terminals the user opened in osat and explicitly shared with you; they may be production servers or shells on the user's own PC. Use list_terminals first. "
-	const tail = "To drive an interactive program running in a terminal (a TUI such as opencode, vim or a database client), use read_terminal to see its screen and send_input to type into it. " + mongoNote
+	const tail = "To drive an interactive program running in a terminal (a TUI such as opencode, vim or a database client), use read_terminal to see its screen and send_input to type into it. " + mongoNote + " " + kubeNote
 	if s.auto.Load() {
 		return head + "The user has allowed you to run anything in them without asking each time, so run_command, send_input and interrupt do not need approval or an explanation. " +
 			"That does not widen what you were asked to do: only do what the user asked for, and be careful with anything destructive. " + tail
@@ -264,7 +265,7 @@ func (s *Server) dispatch(rq rpcRequest) rpcResponse {
 	case "ping":
 		return ok(map[string]any{})
 	case "tools/list":
-		return ok(map[string]any{"tools": toolDefs})
+		return ok(map[string]any{"tools": append(append([]obj{}, toolDefs...), kubeToolDefs...)})
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`
@@ -305,7 +306,7 @@ var idProp = obj{"type": "string", "description": "Terminal id from list_termina
 // de permisos (mcp__osat__<nombre>): las de solo lectura se pueden permitir de
 // una vez; las demás conviene dejarlas en "ask".
 var (
-	ReadOnlyTools = []string{"list_terminals", "read_terminal", "run_readonly_command"}
+	ReadOnlyTools = append([]string{"list_terminals", "read_terminal", "run_readonly_command"}, KubeTools...)
 	ChangeTools   = []string{"run_command", "send_input", "interrupt"}
 )
 
@@ -527,6 +528,13 @@ func (s *Server) callTool(name string, raw json.RawMessage) (string, error) {
 			return "", err
 		}
 		return "sent Ctrl+C", nil
+	}
+	if strings.HasPrefix(name, "k8s_") {
+		for _, t := range KubeTools {
+			if t == name {
+				return s.callKube(name, raw)
+			}
+		}
 	}
 	return "", errUnknownTool
 }

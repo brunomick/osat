@@ -188,7 +188,7 @@ func TestInitializeToolsListAndNotifications(t *testing.T) {
 			t.Errorf("herramienta incompleta: %v", tl)
 		}
 	}
-	if strings.Join(names, ",") != "list_terminals,read_terminal,run_readonly_command,run_command,send_input,interrupt" {
+	if strings.Join(names, ",") != "list_terminals,read_terminal,run_readonly_command,run_command,send_input,interrupt,"+strings.Join(KubeTools, ",") {
 		t.Fatalf("herramientas: %v", names)
 	}
 	if r = call(t, url, "no/existe", nil); r.Error == nil || r.Error.Code != -32601 {

@@ -8,6 +8,7 @@
   import LogoMark from '../lib/LogoMark.svelte'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import ConnRow from './ConnRow.svelte'
+  import KubeSidebar from './KubeSidebar.svelte'
   import { api, errorText, type Connection, type NamedWorkspace, type PinnedDir, type Site, type TmuxSession } from '../lib/api'
   import { choiceDialog, confirmDialog, promptDialog, questionsDialog } from '../lib/dialog'
   import { protocolOf } from '../lib/protocol'
@@ -898,6 +899,9 @@
     </div>
     <div class="divider" />
   {/if}
+
+  <!-- Kubernetes: contextos del kubeconfig y servidores con kubectl. -->
+  <KubeSidebar {query} />
 
   <!-- Workspaces: pestañas y mosaico guardados con nombre. -->
   <div class="workspaces" data-drop-block role="tree" aria-label={$tl('sidebar.workspaces')} tabindex="-1" use:treeNav>

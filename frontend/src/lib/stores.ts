@@ -1,5 +1,5 @@
 import { writable, derived, get } from 'svelte/store'
-import { api, errorText, type BridgeStatus, type Connection, type Cred, type LocalShell, type Settings, type Site, type TmuxTarget, type Transfer } from './api'
+import { api, errorText, type BridgeStatus, type Connection, type Cred, type KubeSourceKind, type LocalShell, type Settings, type Site, type TmuxTarget, type Transfer } from './api'
 import { confirmDialog } from './dialog'
 import { locale, resolveLanguage, tr, type Locale } from './i18n'
 import { migrateDefaultShell } from './defaultshell'
@@ -32,6 +32,7 @@ export type TabKind =
   | 'browser'
   | 'site'
   | 'ports'
+  | 'kube'
   | 'settings'
   | 'import'
   | 'connection'
@@ -50,6 +51,7 @@ export const kindIcon: Record<TabKind, string> = {
   browser: 'globe',
   site: 'globe',
   ports: 'ports',
+  kube: 'kube',
   settings: 'gear',
   import: 'download',
   connection: 'server',
@@ -99,6 +101,10 @@ export interface Tab {
   conn?: Partial<Connection>
   sessionId?: string
   status: 'connecting' | 'ready' | 'closed' | 'error'
+  /** Pestaña de cluster de Kubernetes: de dónde sale (contexto del kubeconfig, por un bastión, o el kubectl de un servidor). */
+  kube?: { kind: KubeSourceKind; context: string; connId?: string; prod?: boolean }
+  /** Terminal dentro de un contenedor (kubectl exec): el cluster abierto por la pestaña del cluster y el contenedor. */
+  kubeShell?: { cluster: string; ns: string; pod: string; container: string }
   /** Restaurada de un espacio de trabajo: su vista se monta (y conecta) recién la primera vez que se muestra (App.svelte). */
   deferConnect?: boolean
 }
@@ -164,7 +170,7 @@ export async function closeTab(id: string) {
   if (!t) return
   if (t.kind === 'ports') api.forwardStopAll(t.id).catch(() => {}) // los reenvíos que arrancó
   if (t.sessionId) {
-    const close = t.kind === 'rdp' ? api.rdpClose : t.kind === 'vnc' ? api.vncClose : api.closeSession
+    const close = t.kind === 'rdp' ? api.rdpClose : t.kind === 'vnc' ? api.vncClose : t.kind === 'kube' ? api.kubeClose : api.closeSession
     close(t.sessionId).catch(() => {})
   }
   if (t.kind === 'browser') api.webClose(t.id).catch(() => {}) // los sitios locales que levantó
@@ -210,6 +216,18 @@ export function openPorts(c: Pick<Connection, 'id' | 'name' | 'color'>, sessionI
   const existing = get(tabs).find((t) => t.kind === 'ports' && t.connId === c.id)
   if (existing) return activeTabId.set(existing.id)
   openTab({ kind: 'ports', connId: c.id, title: c.name, color: c.color, fromSession: sessionId })
+}
+
+/** Pestaña de un cluster de Kubernetes: una por origen (si ya está abierta, se muestra). */
+export function openKube(src: NonNullable<Tab['kube']>, title: string) {
+  const existing = get(tabs).find((t) => t.kind === 'kube' && t.kube?.kind === src.kind && t.kube.context === src.context && (t.kube.connId ?? '') === (src.connId ?? ''))
+  if (existing) return activeTabId.set(existing.id)
+  openTab({ kind: 'kube', connId: '', title, kube: src })
+}
+
+/** Terminal dentro de un contenedor. connId: el de la sesión (LOCAL o el del servidor), para la barra lateral. */
+export function openKubeShell(shell: NonNullable<Tab['kubeShell']>, connId: string) {
+  openTab({ kind: 'terminal', connId, title: shell.pod, kubeShell: shell })
 }
 
 /** Pestañas de osat sin servidor (ajustes, importar, formulario de conexión): no se duplican ni se guardan en los espacios de trabajo. */

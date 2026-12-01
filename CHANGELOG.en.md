@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Kubernetes from this PC**: the sidebar has a *Kubernetes* section with the contexts in your PC's kubeconfig (using your PC's `kubectl`; EKS, GKE and AKS sign-in plugins work too) and the servers you add by their `kubectl`. A private context can go **through a bastion**: `kubectl` goes out through a SOCKS proxy that osat carries over that SSH connection, no VPN needed. Contexts that look like production (or that you mark as such) get a red border and ask for double confirmation, typing the namespace.
+- **A cluster tab for people who don't live in Kubernetes**:
+  - The namespace's **apps** (Deployment, StatefulSet, DaemonSet, CronJob, Job) with their pods, services, addresses (ingress) and disks, and their status in plain words: "it keeps restarting because it runs out of memory: it uses more than the 512Mi it's allowed", with the technical term next to it.
+  - **One-click fixes** depending on the problem (give it more memory, go back to the previous version, restart, delete a copy), plus scaling, viewing and rolling back to previous versions, and running a cron job. The exact `kubectl` command is always shown first.
+  - **Live logs** of a pod or of all pods of an app (with filter, pause and "see why it crashed", the previous run).
+  - **A terminal inside a container** in a tab.
+  - **Container files**: browse, view and download.
+  - **Open on my PC**: port forwarding of a service or pod that opens the browser or copies the database connection string.
+  - **SSH to the node** if it's saved as a connection.
+  - **What changed?**: a timeline of new versions, restarts, copy changes and Kubernetes warnings.
+  - **Review**: problems, secrets written in environment variables, missing memory limits and health checks, `latest` images, privileged containers, cert-manager certificates about to expire, unhealthy nodes and, with metrics-server, CPU and memory requested vs used.
+  - **Advanced view** by resource type.
+- **Clusters shared with Claude Code**: share a cluster with the bridge from its tab. Claude sees the apps, describes objects, reads logs, the timeline and the review (with environment variable values and anything that looks like a secret hidden by osat; never Secrets or ConfigMaps) and **proposes** changes with `k8s_propose_change`. The proposal shows up in the tab with its explanation and the command, and you apply it. *Ask Claude* copies a ready-to-paste question.
+
 ## [1.4.0-beta.1] - 2026-12-01
 
 Beta version: it brings changes that are still being tested.
