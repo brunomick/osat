@@ -6,10 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.0-beta.1] - 2026-12-01
+
+Beta version: it brings changes that are still being tested.
+
 ### Added
 
+- **Own credentials for the RD Gateway**: in an RDP connection, the gateway's user, domain and password can differ from the computer's (for example, your two-factor account for the gateway and an administrator for the server). Each one can use the default credentials. Without a gateway user, the computer's are used, as before. The form puts the computer credentials and the gateway in separate boxes. Importing from mRemoteNG brings the gateway's own credentials.
+- **Default gateway**: in *Settings → Default credentials* you set an RD Gateway with its credentials, and each RDP connection picks *No gateway*, *Default gateway* or *Manual*. Changing it in *Settings* changes it in every connection that uses it.
+- **Install on Windows with one command**: in PowerShell, `irm https://brunomick.github.io/osat/install.ps1 | iex`.
 - **Full screen**: `F11` puts osat in full screen and another `F11` brings back the window (on macOS, `Ctrl+Cmd+F`). It also works with the focus on a remote desktop or a website.
 - **Page icon on website tabs**: each tab shows the open page's icon instead of the globe, even if the site isn't saved.
+
+### Fixed
+
+- **Website credential filling skips decoy fields** that some pages hide off screen (like the Huawei Cloud IAM user login): it used to fill them and only got the account right.
 
 ### Removed
 

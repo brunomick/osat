@@ -6,10 +6,21 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [1.4.0-beta.1] - 2026-12-01
+
+Versión beta: trae cambios que todavía se están probando.
+
 ### Agregado
 
+- **Credenciales propias para el RD Gateway**: en una conexión RDP, el usuario, el dominio y la contraseña del gateway pueden ser otros que los del equipo (por ejemplo, tu cuenta con doble factor para el gateway y un administrador para el servidor). Cada uno puede usar las credenciales por defecto. Sin usuario del gateway, se usan las del equipo, como hasta ahora. El formulario separa en recuadros las credenciales del equipo y el gateway. Al importar de mRemoteNG se traen las credenciales propias del gateway.
+- **Gateway por defecto**: en *Configuración → Credenciales por defecto* se carga un RD Gateway con sus credenciales, y cada conexión RDP elige *Sin gateway*, *Gateway por defecto* o *Manual*. Cambiarlo en *Configuración* lo cambia en todas las conexiones que lo usan.
+- **Instalar en Windows con un comando**: en PowerShell, `irm https://brunomick.github.io/osat/install.ps1 | iex`.
 - **Pantalla completa**: `F11` pone osat en pantalla completa y otro `F11` lo vuelve a la ventana (en macOS, `Ctrl+Cmd+F`). Anda también con el foco en un escritorio remoto o en un sitio web.
 - **Ícono de la página en las pestañas de sitios**: cada pestaña muestra el ícono de la página abierta en lugar del globo, aunque el sitio no esté guardado.
+
+### Corregido
+
+- **El relleno de credenciales de los sitios saltea los campos señuelo** que algunas páginas esconden fuera de la pantalla (como el login de usuario IAM de Huawei Cloud): antes rellenaba ahí y solo acertaba la cuenta.
 
 ### Quitado
 
