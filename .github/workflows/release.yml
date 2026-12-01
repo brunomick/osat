@@ -124,9 +124,11 @@ jobs:
             test -f /usr/share/applications/osat.desktop && test -f /usr/share/pixmaps/osat.png'
           for img in ubuntu:22.04 ubuntu:24.04 debian:12; do
             echo "::group::$img"
+            # Si apt falla, sus últimas líneas salen como anotaciones (se ven en el resumen de la ejecución).
             docker run --rm -v "$PWD/dist:/p:ro" "$img" sh -ec "
-              apt-get update -qq
-              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /p/*.deb > /dev/null
+              fail() { tail -n 15 /tmp/apt.log | sed 's/^/::error title=$img::/'; exit 100; }
+              apt-get update -qq > /tmp/apt.log 2>&1 || fail
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /p/*.deb > /tmp/apt.log 2>&1 || fail
               test -f /etc/apt/sources.list.d/osat.sources && test -f /usr/share/keyrings/osat-archive-keyring.gpg
               $check"
             echo "::endgroup::"
