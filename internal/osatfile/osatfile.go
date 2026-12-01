@@ -44,6 +44,7 @@ type Entry struct {
 	GatewayUser            string `json:"gatewayUser,omitempty"`
 	GatewayDomain          string `json:"gatewayDomain,omitempty"`
 	GatewayUseDefaultCreds bool   `json:"gatewayUseDefaultCreds,omitempty"`
+	UseDefaultGateway      bool   `json:"useDefaultGateway,omitempty"`
 	// Solo SSH.
 	ForwardAgent   bool              `json:"forwardAgent,omitempty"`
 	InitialCommand string            `json:"initialCommand,omitempty"`
@@ -73,6 +74,12 @@ type DefaultsEntry struct {
 	User   string `json:"user"`
 	Domain string `json:"domain,omitempty"`
 	Secret string `json:"secret,omitempty"`
+
+	// Gateway por defecto (con su contraseña en GatewaySecret).
+	Gateway       string `json:"gateway,omitempty"`
+	GatewayUser   string `json:"gatewayUser,omitempty"`
+	GatewayDomain string `json:"gatewayDomain,omitempty"`
+	GatewaySecret string `json:"gatewaySecret,omitempty"`
 }
 
 // SiteEntry es un sitio web exportado.

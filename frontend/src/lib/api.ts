@@ -54,6 +54,8 @@ export interface Connection {
   gatewayDomain?: string
   gatewayHasSecret?: boolean
   gatewayUseDefaultCreds?: boolean
+  /** Solo RDP: usa el gateway por defecto (Configuración) con sus credenciales. */
+  useDefaultGateway?: boolean
   hasSecret: boolean
   createdAt?: number
   updatedAt?: number
@@ -73,11 +75,18 @@ export interface DefaultCreds {
   /** Solo RDP. */
   domain?: string
   hasSecret: boolean
+  /** Gateway por defecto (solo RDP): sin gatewayUser usa las credenciales del equipo. */
+  gateway?: string
+  gatewayUser?: string
+  gatewayDomain?: string
+  gatewayHasSecret?: boolean
 }
 
 export interface DefaultCredsInput extends DefaultCreds {
   secret: string
   keepSecret: boolean
+  gatewaySecret: string
+  keepGatewaySecret: boolean
 }
 
 /** Estado del puente con Claude Code (servidor MCP local). */

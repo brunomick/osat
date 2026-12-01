@@ -84,6 +84,8 @@ type Connection struct {
 	GatewayDomain          string `json:"gatewayDomain,omitempty"`
 	GatewayHasSecret       bool   `json:"gatewayHasSecret,omitempty"`
 	GatewayUseDefaultCreds bool   `json:"gatewayUseDefaultCreds,omitempty"`
+	// Usa el gateway por defecto (con sus credenciales, ver defaults.go) en vez de uno propio.
+	UseDefaultGateway bool `json:"useDefaultGateway,omitempty"`
 
 	// Solo SSH.
 	ForwardAgent   bool     `json:"forwardAgent,omitempty"`
@@ -305,6 +307,12 @@ func validate(c *Connection) error {
 	c.Gateway = strings.TrimSpace(c.Gateway)
 	c.GatewayUser = strings.TrimSpace(c.GatewayUser)
 	c.GatewayDomain = strings.TrimSpace(c.GatewayDomain)
+	if c.Protocol != ProtoRDP {
+		c.UseDefaultGateway = false
+	}
+	if c.UseDefaultGateway { // el gateway y sus credenciales salen de los valores por defecto
+		c.Gateway = ""
+	}
 	if c.Protocol != ProtoRDP || c.Gateway == "" { // sin gateway no hay credenciales del gateway
 		c.GatewayUser, c.GatewayDomain, c.GatewayUseDefaultCreds = "", "", false
 	}
@@ -333,7 +341,7 @@ func validate(c *Connection) error {
 		if c.Port == 0 {
 			c.Port = 3389
 		}
-		if c.Gateway != "" && c.JumpID != "" {
+		if (c.Gateway != "" || c.UseDefaultGateway) && c.JumpID != "" {
 			return i18n.Err("data.gatewayAndJump")
 		}
 		c.AuthType = AuthPassword // RDP: usuario + contraseña (el control maneja NLA)
@@ -400,6 +408,9 @@ func (s *Store) Save(in ConnectionInput) (Connection, error) {
 	// MongoDB puede no pedir usuario).
 	if c.User == "" && c.Protocol != ProtoVNC && c.Protocol != ProtoMongo && s.defaults.User == "" {
 		return Connection{}, i18n.Err("data.theUsernameIsRequired")
+	}
+	if c.UseDefaultGateway && s.defaults.Gateway == "" {
+		return Connection{}, i18n.Err("data.noDefaultGateway")
 	}
 	if err := s.checkJumpLocked(c); err != nil {
 		return Connection{}, err
@@ -468,6 +479,9 @@ func gatewaySecretID(id string) string { return "gw:" + id }
 // (no hay contraseña guardada: hay que pedirla).
 func (s *Store) GatewayCreds(c Connection, secret string) (user, domain, gwSecret string, separate bool) {
 	switch {
+	case c.UseDefaultGateway && c.GatewayUser != "": // el gateway por defecto, con sus credenciales
+		return c.GatewayUser, c.GatewayDomain, s.DefaultGatewaySecret(), true
+	case c.UseDefaultGateway: // el gateway por defecto sin usuario: las del equipo
 	case c.GatewayUseDefaultCreds:
 		d := s.Defaults()
 		return d.User, d.Domain, s.DefaultSecret(), true
@@ -489,13 +503,21 @@ func (s *Store) GatewaySecret(id string) string {
 	return v
 }
 
-// SetGatewaySecret guarda la contraseña propia del gateway (por ejemplo tras pedirla al conectar).
+// SetGatewaySecret guarda la contraseña propia del gateway (por ejemplo tras pedirla al conectar); si la
+// conexión usa el gateway por defecto, la de ese.
 func (s *Store) SetGatewaySecret(id, secret string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, ok := s.conns[id]
 	if !ok {
 		return i18n.Err("app.connectionDoesNotExist")
+	}
+	if c.UseDefaultGateway {
+		if err := keyring.Set(keyringService, defaultGatewaySecretID, secret); err != nil {
+			return err
+		}
+		s.defaults.GatewayHasSecret = true
+		return s.saveDefaultsLocked()
 	}
 	if err := secretSet(keyringService, gatewaySecretID(id), secret); err != nil {
 		return err

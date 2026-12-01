@@ -94,3 +94,54 @@ func TestGatewaySecretLifecycle(t *testing.T) {
 		t.Fatal("borrar la conexión debería borrar la contraseña del gateway")
 	}
 }
+
+// Con UseDefaultGateway la conexión toma el gateway por defecto y sus credenciales (o, sin usuario, las del
+// equipo); no se puede elegir si no hay uno, y la contraseña pedida al conectar se guarda en la por defecto.
+func TestDefaultGateway(t *testing.T) {
+	s := newDefaultsStore(t)
+	conn := Connection{Host: "srv", User: "admin", Protocol: ProtoRDP, UseDefaultGateway: true, Gateway: "manual"}
+	if _, err := s.Save(ConnectionInput{Connection: conn}); err == nil {
+		t.Fatal("sin gateway por defecto no debería guardarse")
+	}
+	if _, err := s.SaveDefaults(DefaultCredsInput{DefaultCreds: DefaultCreds{Gateway: " gw.corp ", GatewayUser: "gwuser", GatewayDomain: "CORP"}, GatewaySecret: "pw-gw"}); err != nil {
+		t.Fatal(err)
+	}
+	c := mustSaveConn(t, s, conn, "pw-srv")
+	if c.Gateway != "" {
+		t.Fatalf("con el gateway por defecto no queda el manual: %+v", c)
+	}
+	w := s.WithDefaults(c)
+	if w.Gateway != "gw.corp" {
+		t.Fatalf("WithDefaults: %+v", w)
+	}
+	if u, d, sec, sep := s.GatewayCreds(w, "pw-srv"); u != "gwuser" || d != "CORP" || sec != "pw-gw" || !sep {
+		t.Fatalf("GatewayCreds = %q %q %q %v", u, d, sec, sep)
+	}
+
+	// KeepGatewaySecret conserva la contraseña al editar los valores por defecto.
+	if d, _ := s.SaveDefaults(DefaultCredsInput{DefaultCreds: s.Defaults(), KeepGatewaySecret: true}); !d.GatewayHasSecret || s.DefaultGatewaySecret() != "pw-gw" {
+		t.Fatalf("KeepGatewaySecret: %+v", d)
+	}
+	if err := s.SetGatewaySecret(c.ID, "otra"); err != nil || s.DefaultGatewaySecret() != "otra" {
+		t.Fatalf("SetGatewaySecret con el gateway por defecto: %v %q", err, s.DefaultGatewaySecret())
+	}
+
+	// Sin usuario del gateway por defecto, las del equipo.
+	if _, err := s.SaveDefaults(DefaultCredsInput{DefaultCreds: DefaultCreds{Gateway: "gw.corp"}}); err != nil {
+		t.Fatal(err)
+	}
+	if u, _, sec, sep := s.GatewayCreds(s.WithDefaults(c), "pw-srv"); u != "admin" || sec != "pw-srv" || sep {
+		t.Fatalf("sin usuario = %q %q %v", u, sec, sep)
+	}
+	if s.DefaultGatewaySecret() != "" {
+		t.Fatal("sin KeepGatewaySecret la contraseña del gateway por defecto debería borrarse")
+	}
+
+	// Sin gateway por defecto, WithDefaults deja el gateway vacío (al conectar es un error, no una conexión directa).
+	if _, err := s.SaveDefaults(DefaultCredsInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if w := s.WithDefaults(c); w.Gateway != "" || !w.UseDefaultGateway {
+		t.Fatalf("sin gateway por defecto: %+v", w)
+	}
+}

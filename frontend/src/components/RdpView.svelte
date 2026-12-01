@@ -179,7 +179,8 @@
 
   async function connect(secret = '', save = false): Promise<void> {
     // Por un RD Gateway puede haber que aprobar el ingreso en el celular: se avisa.
-    const gateway = get(connections).find((x) => x.id === tab.connId)?.gateway
+    const conn = get(connections).find((x) => x.id === tab.connId)
+    const gateway = conn?.gateway || (conn?.useDefaultGateway ? tr('rdp.defaultGateway') : '')
     setState('connecting', gateway ? tr('rdp.gatewayWaiting', { gateway }) : '')
     let s: RdpSession
     try {
@@ -261,8 +262,8 @@
     if (jump === 'retry') return connect(secret, save)
     if (jump === 'cancel') return setState('disconnected', tr('term.cancelled'))
     // Credenciales propias del gateway: se pide su contraseña, conservando la del equipo ya tipeada.
-    if (k?.code === 'NEED_SECRET' && d.kind === 'gatewayPassword') return askGatewayAndConnect(secret, save, d.user ?? '')
-    if (k?.code === 'AUTH_FAILED' && d.separate === '1') return askGatewayAndConnect(secret, save, d.user ?? '', codedText(k))
+    if (k?.code === 'NEED_SECRET' && d.kind === 'gatewayPassword') return askGatewayAndConnect(secret, save, d.user ?? '', d.gateway ?? '')
+    if (k?.code === 'AUTH_FAILED' && d.separate === '1') return askGatewayAndConnect(secret, save, d.user ?? '', d.gateway ?? '', codedText(k))
     if (k?.code === 'NEED_SECRET') return askAndConnect()
     if (k?.code === 'AUTH_FAILED') return askAndConnect(codedText(k)) // el gateway rechazó la contraseña
     if (k?.code === 'RDPCERT_UNKNOWN' || k?.code === 'RDPCERT_MISMATCH') {
@@ -324,9 +325,8 @@
     setState('disconnected', tr('term.cancelled'))
   }
 
-  async function askGatewayAndConnect(secret: string, save: boolean, user: string, problem = ''): Promise<void> {
-    const c = get(connections).find((x) => x.id === tab.connId)
-    const who = `${user}@${c?.gateway ?? ''}`
+  async function askGatewayAndConnect(secret: string, save: boolean, user: string, gateway: string, problem = ''): Promise<void> {
+    const who = `${user}@${gateway}`
     const r = await askSecret({
       title: tr('rdp.connectTo', { title: tab.title }),
       message: problem ? `${problem} ${who}` : who,

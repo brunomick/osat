@@ -308,16 +308,32 @@
   // Credenciales por defecto: la contraseña nunca vuelve del backend; vacía = conservar la guardada.
   let defaults: DefaultCreds = { user: '', domain: '', hasSecret: false }
   let defaultSecret = ''
+  let gatewaySecret = '' // la del gateway por defecto, igual que la otra
   let savingDefaults = false
+  const fillDefaults = (d: DefaultCreds): DefaultCreds => ({
+    ...d,
+    domain: d.domain ?? '',
+    gateway: d.gateway ?? '',
+    gatewayUser: d.gatewayUser ?? '',
+    gatewayDomain: d.gatewayDomain ?? '',
+  })
   const loadDefaults = () =>
-    api.defaultCredsGet().then((d) => (defaults = { ...d, domain: d.domain ?? '' })).catch((e) => toast(errorText(e), 'error'))
+    api.defaultCredsGet().then((d) => (defaults = fillDefaults(d))).catch((e) => toast(errorText(e), 'error'))
 
-  async function saveDefaults(clearSecret = false) {
+  async function saveDefaults(clearSecret = false, clearGatewaySecret = false) {
     savingDefaults = true
     try {
-      defaults = await api.defaultCredsSave({ ...defaults, secret: clearSecret ? '' : defaultSecret, keepSecret: !clearSecret })
-      defaults.domain ??= ''
+      defaults = fillDefaults(
+        await api.defaultCredsSave({
+          ...defaults,
+          secret: clearSecret ? '' : defaultSecret,
+          keepSecret: !clearSecret,
+          gatewaySecret: clearGatewaySecret ? '' : gatewaySecret,
+          keepGatewaySecret: !clearGatewaySecret,
+        }),
+      )
       defaultSecret = ''
+      gatewaySecret = ''
       toast(tr('settings.defaultsSaved'), 'success')
     } catch (e) {
       toast(errorText(e), 'error')
@@ -694,26 +710,61 @@
     <details class="cat" open={opened['defaults']} on:toggle={(e) => toggle('defaults', e)}>
       <summary><Icon name="chevron" size={14} /><h3>{$t('settings.defaults')}</h3></summary>
       <form class="content" on:submit|preventDefault={() => saveDefaults()}>
-        <label class="row">
-          <span>{$t('settings.defaultsUser')}</span>
-          <input bind:value={defaults.user} autocomplete="off" spellcheck="false" />
-        </label>
-        <label class="row">
-          <span>{$t('settings.defaultsPassword')}</span>
-          <div class="pick">
-            <input type="password" bind:value={defaultSecret} autocomplete="new-password" placeholder={defaults.hasSecret ? $t('form.secretSaved') : ''} />
-            <button type="button" disabled={!defaults.hasSecret || savingDefaults} on:click={() => saveDefaults(true)}>{$t('settings.defaultsClear')}</button>
-          </div>
-        </label>
-        <label class="row">
-          <span>{$t('settings.defaultsDomain')}</span>
-          <input bind:value={defaults.domain} autocomplete="off" spellcheck="false" />
-        </label>
+        <fieldset class="minibox">
+          <legend>{$t('settings.defaultCredsBox')}</legend>
+          <label class="row">
+            <span>{$t('settings.defaultsUser')}</span>
+            <input bind:value={defaults.user} autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="row">
+            <span>{$t('settings.defaultsPassword')}</span>
+            <div class="pick">
+              <input type="password" bind:value={defaultSecret} autocomplete="new-password" placeholder={defaults.hasSecret ? $t('form.secretSaved') : ''} />
+              <button type="button" disabled={!defaults.hasSecret || savingDefaults} on:click={() => saveDefaults(true)}>{$t('settings.defaultsClear')}</button>
+            </div>
+          </label>
+          <label class="row">
+            <span>{$t('settings.defaultsDomain')}</span>
+            <input bind:value={defaults.domain} autocomplete="off" spellcheck="false" />
+          </label>
+          <p class="muted small">{$t('settings.defaultsHelp')}</p>
+        </fieldset>
+        <fieldset class="minibox">
+          <legend>{$t('settings.defaultGateway')}</legend>
+          <label class="row">
+            <span>{$t('form.gateway')}</span>
+            <input bind:value={defaults.gateway} placeholder={$t('settings.defaultGatewayPlaceholder')} autocomplete="off" spellcheck="false" />
+          </label>
+          {#if defaults.gateway?.trim()}
+            <label class="row">
+              <span>{$t('settings.defaultsUser')}</span>
+              <input bind:value={defaults.gatewayUser} placeholder={$t('form.gwUserPlaceholder')} autocomplete="off" spellcheck="false" />
+            </label>
+            <label class="row">
+              <span>{$t('settings.defaultsPassword')}</span>
+              <div class="pick">
+                <input
+                  type="password"
+                  bind:value={gatewaySecret}
+                  autocomplete="new-password"
+                  placeholder={defaults.gatewayHasSecret ? $t('form.secretSaved') : ''}
+                />
+                <button type="button" disabled={!defaults.gatewayHasSecret || savingDefaults} on:click={() => saveDefaults(false, true)}
+                  >{$t('settings.defaultsClear')}</button
+                >
+              </div>
+            </label>
+            <label class="row">
+              <span>{$t('settings.defaultsDomain')}</span>
+              <input bind:value={defaults.gatewayDomain} autocomplete="off" spellcheck="false" />
+            </label>
+          {/if}
+          <p class="muted small">{$t('settings.defaultGatewayHelp')}</p>
+        </fieldset>
         <div class="row">
           <span />
           <div class="pick"><button type="submit" class="primary" disabled={savingDefaults}>{$t('settings.defaultsSave')}</button></div>
         </div>
-        <p class="muted small">{$t('settings.defaultsHelp')}</p>
       </form>
     </details>
 
@@ -812,6 +863,22 @@
   .pick {
     display: flex;
     gap: 8px;
+  }
+  .minibox {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 720px;
+    min-width: 0;
+    margin: 0 0 6px;
+    padding: 12px 16px 14px;
+    border: 1px solid var(--border);
+  }
+  .minibox legend {
+    padding: 0 6px;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 600;
   }
   .pick input {
     flex: 1;

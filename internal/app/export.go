@@ -68,8 +68,9 @@ func (a *App) ExportConnections(ids []string, password string, withSecrets, with
 		}
 	}
 	var defaults *osatfile.DefaultsEntry
-	if d := a.store.Defaults(); withDefaults && (d.User != "" || d.HasSecret) {
-		defaults = &osatfile.DefaultsEntry{User: d.User, Domain: d.Domain, Secret: a.store.DefaultSecret()}
+	if d := a.store.Defaults(); withDefaults && (d.User != "" || d.HasSecret || d.Gateway != "") {
+		defaults = &osatfile.DefaultsEntry{User: d.User, Domain: d.Domain, Secret: a.store.DefaultSecret(),
+			Gateway: d.Gateway, GatewayUser: d.GatewayUser, GatewayDomain: d.GatewayDomain, GatewaySecret: a.store.DefaultGatewaySecret()}
 	}
 	if len(entries)+len(snippets)+len(sites)+len(creds) == 0 && defaults == nil {
 		return "", i18n.Err("app.thereIsNothingToExport")
@@ -116,6 +117,7 @@ func (a *App) exportEntries(ids []string, withSecrets bool) ([]osatfile.Entry, e
 			UseDefaultCreds: c.UseDefaultCreds,
 			ProxyCommand:    c.ProxyCommand, Proxy: c.Proxy, LegacyAlgos: c.LegacyAlgorithms,
 			GatewayUser: c.GatewayUser, GatewayDomain: c.GatewayDomain, GatewayUseDefaultCreds: c.GatewayUseDefaultCreds,
+			UseDefaultGateway: c.UseDefaultGateway,
 		}
 		if withSecrets {
 			if c.HasSecret {
@@ -217,6 +219,7 @@ func (a *App) ImportOsat(items []importer.Item) (int, error) {
 			UseDefaultCreds: e.UseDefaultCreds,
 			ProxyCommand:    e.ProxyCommand, Proxy: e.Proxy, LegacyAlgorithms: e.LegacyAlgos,
 			GatewayUser: e.GatewayUser, GatewayDomain: e.GatewayDomain, GatewayUseDefaultCreds: e.GatewayUseDefaultCreds,
+			UseDefaultGateway: e.UseDefaultGateway,
 		}, Secret: e.Secret, GatewaySecret: e.GatewaySecret})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", it.Name, err))
@@ -259,6 +262,7 @@ func (a *App) ImportOsatDefaults() error {
 	if d == nil {
 		return nil
 	}
-	_, err := a.store.SaveDefaults(store.DefaultCredsInput{DefaultCreds: store.DefaultCreds{User: d.User, Domain: d.Domain}, Secret: d.Secret})
+	_, err := a.store.SaveDefaults(store.DefaultCredsInput{DefaultCreds: store.DefaultCreds{User: d.User, Domain: d.Domain,
+		Gateway: d.Gateway, GatewayUser: d.GatewayUser, GatewayDomain: d.GatewayDomain}, Secret: d.Secret, GatewaySecret: d.GatewaySecret})
 	return err
 }

@@ -908,6 +908,9 @@ func (a *App) rdpConnection(id, secret string) (store.Connection, string, error)
 		return c, "", i18n.Err("app.theConnectionIsNotA")
 	}
 	c = a.store.WithDefaults(c)
+	if c.UseDefaultGateway && c.Gateway == "" { // se borró el gateway por defecto: no se conecta directo
+		return c, "", i18n.Err("data.noDefaultGateway")
+	}
 	if secret == "" {
 		secret = a.store.SecretFor(c)
 	}
@@ -936,7 +939,7 @@ func (a *App) gatewayCreds(c store.Connection, secret, typed string) (gwCreds, e
 	}
 	if separate && pw == "" {
 		return gwCreds{}, remote.NewError(remote.CodeNeedSecret, "Ingresá la contraseña del gateway.",
-			map[string]string{"kind": "gatewayPassword", "user": user})
+			map[string]string{"kind": "gatewayPassword", "user": user, "gateway": c.Gateway})
 	}
 	return gwCreds{user: user, domain: domain, password: pw, separate: separate}, nil
 }

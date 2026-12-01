@@ -46,7 +46,7 @@
     try {
       const d = await api.defaultCredsGet()
       defaultsUser = d.user
-      hasDefaults = !!d.user || d.hasSecret
+      hasDefaults = !!d.user || d.hasSecret || !!d.gateway
     } catch {
       // sin credenciales por defecto, la casilla queda deshabilitada
     }

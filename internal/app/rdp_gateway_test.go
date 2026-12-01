@@ -121,3 +121,30 @@ func TestRdpOpenAsksGatewaySecret(t *testing.T) {
 		t.Fatalf("con contraseña del gateway: %v", err)
 	}
 }
+
+// Con el gateway por defecto, RdpOpen pide su contraseña (con el gateway) y, si ya no hay gateway por defecto,
+// da error en vez de conectarse directo al equipo.
+func TestRdpOpenDefaultGateway(t *testing.T) {
+	a := newExportApp(t)
+	rp, err := rdpproxy.New(filepath.Join(t.TempDir(), "rdp_known_certs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.rdp = rp
+	if _, err := a.store.SaveDefaults(store.DefaultCredsInput{DefaultCreds: store.DefaultCreds{Gateway: "127.0.0.1:1", GatewayUser: "gwuser"}}); err != nil {
+		t.Fatal(err)
+	}
+	mustSave(t, a, store.Connection{Name: "ts", Protocol: store.ProtoRDP, Host: "srv", User: "admin", UseDefaultGateway: true}, "pw")
+	id := byName(a)["ts"].ID
+	_, err = a.RdpOpen(RdpOpenRequest{ConnectionID: id})
+	var re *remote.Error
+	if !errors.As(err, &re) || re.Code != remote.CodeNeedSecret || re.Data["kind"] != "gatewayPassword" || re.Data["gateway"] != "127.0.0.1:1" {
+		t.Fatalf("sin contraseña del gateway por defecto: %v", err)
+	}
+	if _, err := a.store.SaveDefaults(store.DefaultCredsInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.RdpOpen(RdpOpenRequest{ConnectionID: id}); err == nil || errors.As(err, &re) {
+		t.Fatalf("sin gateway por defecto debería fallar antes de conectar: %v", err)
+	}
+}

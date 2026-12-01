@@ -16,6 +16,8 @@
   let uri = initial.uri ?? '' // solo MongoDB
   let domain = initial.domain ?? ''
   let gateway = initial.gateway ?? ''
+  // RD Gateway: ninguno, el por defecto (Configuración) o uno cargado a mano.
+  let gwMode: 'none' | 'default' | 'manual' = initial.useDefaultGateway ? 'default' : initial.gateway ? 'manual' : 'none'
   let name = initial.name ?? ''
   let group = initial.group ?? ''
   let host = initial.host ?? ''
@@ -54,7 +56,8 @@
   $: if (!fields.defaults) useDefaults = false
   $: ownUser = fields.user && !useDefaults
   $: ownAuth = !useDefaults
-  $: hasGateway = fields.gateway && !!gateway.trim()
+  $: manualGw = fields.gateway && gwMode === 'manual' && !!gateway.trim()
+  $: hasGateway = manualGw || (fields.gateway && gwMode === 'default')
   // RDP: credenciales del equipo y gateway, cada uno en su recuadro.
   $: boxed = fields.gateway
   $: if (hasGateway) jumpId = ''
@@ -151,7 +154,8 @@
         user: ownUser ? user : '',
         useDefaultCreds: useDefaults,
         domain: fields.domain ? domain : '',
-        gateway: fields.gateway ? gateway : '',
+        gateway: fields.gateway && gwMode === 'manual' ? gateway : '',
+        useDefaultGateway: fields.gateway && gwMode === 'default',
         authType: useDefaults ? 'password' : authType,
         keyPath: !useDefaults && authType === 'key' ? keyPath : '',
         jumpId,
@@ -166,12 +170,12 @@
         // Con las por defecto, la contraseña propia (si había) queda guardada por si se desmarca.
         secret: !useDefaults && saveSecret && authType !== 'agent' ? secret : '',
         keepSecret: useDefaults || (saveSecret && authType !== 'agent'),
-        gatewayUseDefaultCreds: hasGateway && gwUseDefaults,
-        gatewayUser: hasGateway && !gwUseDefaults ? gwUser : '',
-        gatewayDomain: hasGateway && !gwUseDefaults ? gwDomain : '',
+        gatewayUseDefaultCreds: manualGw && gwUseDefaults,
+        gatewayUser: manualGw && !gwUseDefaults ? gwUser : '',
+        gatewayDomain: manualGw && !gwUseDefaults ? gwDomain : '',
         // Como con la del equipo: con las por defecto, la propia (si había) queda guardada por si se desmarca.
-        gatewaySecret: hasGateway && !gwUseDefaults && saveGwSecret && gwUser.trim() ? gwSecret : '',
-        keepGatewaySecret: hasGateway && (gwUseDefaults || (saveGwSecret && !!gwUser.trim())),
+        gatewaySecret: manualGw && !gwUseDefaults && saveGwSecret && gwUser.trim() ? gwSecret : '',
+        keepGatewaySecret: manualGw && (gwUseDefaults || (saveGwSecret && !!gwUser.trim())),
       })
       await reloadConnections()
       toast(isEdit ? tr('form.updated') : tr('form.created'), 'success')
@@ -374,12 +378,25 @@
     {#if fields.gateway}
       <fieldset class="box">
         <legend>{$t('form.gwBox')}</legend>
-        <label class="field">
-          {$t('form.gateway')}
-          <input bind:value={gateway} placeholder={$t('form.gatewayPlaceholder')} />
-          <span class="muted small">{$t('form.gatewayHelp')}</span>
-        </label>
-      {#if hasGateway}
+        <div class="seg">
+          <button type="button" class:on={gwMode === 'none'} on:click={() => (gwMode = 'none')}>{$t('form.gwNone')}</button>
+          <button type="button" class:on={gwMode === 'default'} on:click={() => (gwMode = 'default')}>{$t('form.gwDefault')}</button>
+          <button type="button" class:on={gwMode === 'manual'} on:click={() => (gwMode = 'manual')}>{$t('form.gwManual')}</button>
+        </div>
+        {#if gwMode === 'default'}
+          <p class="muted small" class:warn={!defaults.gateway}>
+            {defaults.gateway
+              ? $t('form.gwDefaultHelp', { gateway: defaults.gateway, user: defaults.gatewayUser || $t('form.gwDefaultSameUser') })
+              : $t('form.gwDefaultNone')}
+          </p>
+        {:else if gwMode === 'manual'}
+          <label class="field">
+            {$t('form.gateway')}
+            <input bind:value={gateway} placeholder={$t('form.gatewayPlaceholder')} required />
+            <span class="muted small">{$t('form.gatewayHelp')}</span>
+          </label>
+        {/if}
+      {#if manualGw}
         <span class="sub">{$t('form.gwCreds')}</span>
         <label class="check">
           <input type="checkbox" bind:checked={gwUseDefaults} />

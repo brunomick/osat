@@ -60,6 +60,7 @@ func init() {
 		"data.theJumpHostConnectionDoes":      {es: "la conexión de salto no existe", en: "the jump host connection does not exist"},
 		"data.theConnectionCanTJump":          {es: "la conexión no puede saltar a través de sí misma (los saltos forman un ciclo)", en: "the connection can't jump through itself (the jumps form a cycle)"},
 		"data.gatewayAndJump":                 {es: "una conexión no puede usar RD Gateway y Proxy Jump a la vez", en: "a connection can't use both an RD Gateway and a Proxy Jump"},
+		"data.noDefaultGateway":               {es: "no hay un gateway por defecto: cargalo en Configuración › Credenciales por defecto", en: "there is no default gateway: set it in Settings › Default credentials"},
 		"data.youCanOnlyJumpThrough":          {es: "solo se puede saltar a través de una conexión SSH", en: "you can only jump through an SSH connection"},
 		"data.invalidConnectionsJsonV":        {es: "connections.json inválido: %v", en: "invalid connections.json: %v"},
 		"data.invalidEnvironmentVariableQUse": {es: "variable de entorno inválida %q: usá NOMBRE=valor (el nombre solo lleva letras, números y _, y no empieza con número)", en: "invalid environment variable %q: use NAME=value (the name only has letters, digits and _, and doesn't start with a digit)"},

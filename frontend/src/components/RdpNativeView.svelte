@@ -78,7 +78,8 @@
   let pendingGwSave = ''
 
   async function connect(secret = '', save = false): Promise<void> {
-    const gateway = get(connections).find((x) => x.id === tab.connId)?.gateway
+    const conn = get(connections).find((x) => x.id === tab.connId)
+    const gateway = conn?.gateway || (conn?.useDefaultGateway ? tr('rdp.defaultGateway') : '')
     setState('connecting', gateway ? tr('rdp.gatewayWaiting', { gateway }) : '')
     const b = measure()
     const scale = window.devicePixelRatio || 1
@@ -105,7 +106,7 @@
     if (jump === 'retry') return connect(secret, save)
     if (jump === 'cancel') return setState('disconnected', tr('term.cancelled'))
     // Credenciales propias del gateway: se pide su contraseña, conservando la del equipo ya tipeada.
-    if (k?.code === 'NEED_SECRET' && k.data?.kind === 'gatewayPassword') return askGatewayAndConnect(secret, save, k.data.user ?? '')
+    if (k?.code === 'NEED_SECRET' && k.data?.kind === 'gatewayPassword') return askGatewayAndConnect(secret, save, k.data.user ?? '', k.data.gateway ?? '')
     if (k?.code === 'NEED_SECRET') return askAndConnect()
     if (k?.code === 'AUTH_FAILED') return askAndConnect(codedText(k))
     setState('disconnected', errorText(e))
@@ -125,11 +126,10 @@
     setState('disconnected', tr('term.cancelled'))
   }
 
-  async function askGatewayAndConnect(secret: string, save: boolean, user: string): Promise<void> {
-    const c = get(connections).find((x) => x.id === tab.connId)
+  async function askGatewayAndConnect(secret: string, save: boolean, user: string, gateway: string): Promise<void> {
     const r = await askSecret({
       title: tr('rdp.connectTo', { title: tab.title }),
-      message: `${user}@${c?.gateway ?? ''}`,
+      message: `${user}@${gateway}`,
       label: tr('rdp.gwPassword'),
     })
     if (destroyed) return
