@@ -18,7 +18,10 @@ osat salen por el túnel y el resto del equipo no cambia.
     (`proxyHost`/`proxyPort`) que sale con `vpn.Dial`. Las búsquedas DNS de
     `mongodb+srv://` las hace mongosh con el DNS del sistema.
 - **Falla cerrado**: con la VPN activada y el túnel caído, `Dial` devuelve
-  `vpn.ErrDown`; nunca sale directo.
+  `vpn.ErrDown`; nunca sale directo. La excepción son los destinos de esta PC
+  (`localhost`, `127.0.0.0/8`, `::1`): salen siempre directo, porque por el
+  túnel no llegarían (p. ej. mongosh a un `kubectl port-forward` local). Las
+  redes privadas (10/8, 172.16/12, 192.168/16) siguen yendo por la VPN.
 - DNS: los nombres se resuelven con el `DNS` del `.conf`, dentro del túnel. Si
   el `.conf` no trae DNS, con el del sistema. Lo único que sale por fuera es la
   búsqueda del `Endpoint`.

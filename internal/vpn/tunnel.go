@@ -242,11 +242,13 @@ func Enabled() bool {
 }
 
 // Dial abre una conexión: por el túnel si la VPN está activada, directo si no.
+// Los destinos de esta PC (localhost, 127.0.0.0/8, ::1) salen siempre directo:
+// por el túnel no llegarían (p. ej. a un kubectl port-forward local).
 func Dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	mu.Lock()
 	t, w := cur, wanted
 	mu.Unlock()
-	if !w {
+	if !w || isLoopback(addr) {
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}
 	if t == nil {
@@ -260,6 +262,19 @@ func Dial(ctx context.Context, network, addr string) (net.Conn, error) {
 		return nil, i18n.Err("vpn.dialFailed", addr, err)
 	}
 	return c, nil
+}
+
+// isLoopback dice si addr ("host:puerto") es esta PC.
+func isLoopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.Unmap().IsLoopback()
 }
 
 // DialTimeout es Dial con un plazo, como net.DialTimeout.

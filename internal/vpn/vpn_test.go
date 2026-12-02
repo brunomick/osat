@@ -128,8 +128,19 @@ func TestDialFailsClosed(t *testing.T) {
 	if s := Current(); s.State != StateError || s.Error == "" {
 		t.Errorf("Current = %+v", s)
 	}
-	if _, err := DialTimeout("tcp", ln.Addr().String(), time.Second); !errors.Is(err, ErrDown) {
+	if _, err := DialTimeout("tcp", "192.0.2.1:9", time.Second); !errors.Is(err, ErrDown) {
 		t.Errorf("Dial con la VPN caída: err = %v, quería ErrDown", err)
+	}
+	// Los destinos de esta PC (loopback) no van por el túnel: salen directo
+	// aunque la VPN esté activada (p. ej. un kubectl port-forward local).
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	for _, addr := range []string{ln.Addr().String(), "localhost:" + port} {
+		c, err := DialTimeout("tcp", addr, time.Second)
+		if err != nil {
+			t.Errorf("Dial a %s con la VPN activada: %v", addr, err)
+			continue
+		}
+		c.Close()
 	}
 
 	Stop()
