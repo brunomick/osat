@@ -34,7 +34,7 @@
   export let tab: Tab
   export let active = true
 
-  type View = 'apps' | 'changes' | 'scan' | 'advanced'
+  type View = 'apps' | 'changes' | 'scan'
 
   let cluster: KubeCluster | null = null
   let error = ''
@@ -44,7 +44,10 @@
   let overview: KubeOverview | null = null
   let loading = false
   let loadError = ''
-  let expanded: Record<string, boolean> = {}
+  let selected: string | null = null
+  let moreOpen: Record<string, boolean> = {}
+  let sideMore = false
+  let sideTech = false
   let shared = false
   let proposals: KubeProposal[] = []
   let forwards: KubeForward[] = []
@@ -118,6 +121,7 @@
 
   function setNs(v: string) {
     ns = v
+    selected = null
     overview = null
     changes = null
     scan = null
@@ -350,24 +354,36 @@
     return tr('kube.copies', { ready: app.ready, desired: app.desired })
   }
 
-  // La línea técnica, en gris: tipo, versión, servicios, direcciones y discos.
-  function techLine(app: KubeApp, tt: typeof tr): string {
-    const parts = [app.kind]
-    if (app.version) parts.push(app.version)
-    for (const sv of app.services) parts.push(sv.name + sv.ports.map((p) => `:${p.port}`).join(''))
-    parts.push(...app.urls)
-    for (const d of app.disks) parts.push(tt('kube.disk', { size: d.size || '?' }))
-    if (app.kind === 'CronJob' && app.lastRun) parts.push(tt('kube.cron.last', { when: since(app.lastRun) }))
-    return parts.join(' · ')
+  function select(app: KubeApp) {
+    if (selected !== app.id) revisions = {}
+    selected = selected === app.id ? null : app.id
   }
 
+  // Una frase con cómo está el namespace: "1 aplicación tiene un problema. 3 funcionan bien."
+  function summaryText(att: KubeApp[], ok: number, off: number, tt: typeof tr): string {
+    const bad = att.filter((a) => a.health === 'bad').length
+    const warn = att.length - bad
+    const plural = (key: string, n: number) => tt(`${key}.${n === 1 ? 'one' : 'other'}`, { n })
+    if (!att.length && !off) return plural('kube.sum.allOk', ok)
+    const parts: string[] = []
+    if (bad) parts.push(plural('kube.sum.bad', bad))
+    if (warn) parts.push(plural('kube.sum.warn', warn))
+    if (ok) parts.push(plural('kube.sum.ok', ok))
+    if (off) parts.push(plural('kube.sum.idle', off))
+    return parts.join(' ')
+  }
+
+  const imageTag = (img: string) => img.slice(img.lastIndexOf('/') + 1)
   const roleLabel = (r: KubeApp['role']) => tr(`kube.role.${r}`)
   const fixLabel = (f: KubeFix) => tr(f.label, { mem: f.action.memory ?? '' })
 
   $: apps = overview?.apps ?? []
   $: counts = { bad: apps.filter((a) => a.health === 'bad').length, warn: apps.filter((a) => a.health === 'warn').length }
-  $: allPods = apps.flatMap((a) => a.pods.map((p) => ({ app: a, pod: p })))
-  $: allServices = apps.flatMap((a) => a.services.map((s) => ({ app: a, svc: s })))
+  $: attention = apps.filter((a) => a.health === 'bad' || a.health === 'warn')
+  $: healthy = apps.filter((a) => a.health === 'ok')
+  $: idle = apps.filter((a) => a.health === 'idle')
+  $: sel = apps.find((a) => a.id === selected) ?? null
+  $: summary = summaryText(attention, healthy.length, idle.length, $t)
   $: running = forwards.filter((f) => f.status === 'running')
 </script>
 
@@ -388,7 +404,6 @@
         </button>
         <button class:on={view === 'changes'} on:click={() => setView('changes')}>{$t('kube.view.changes')}</button>
         <button class:on={view === 'scan'} on:click={() => setView('scan')}>{$t('kube.view.scan')}</button>
-        <button class:on={view === 'advanced'} class="adv" on:click={() => setView('advanced')}>{$t('kube.view.advanced')}</button>
       </nav>
       <span class="grow" />
       {#if running.length}
@@ -442,111 +457,147 @@
       {:else if !apps.length}
         <div class="note">{$t('kube.emptyNs', { ns })}</div>
       {:else}
-        <ul class="apps">
-          {#each apps as app (app.id)}
-            <li class="app {app.health}">
-              <div class="row" role="button" tabindex="0" on:click={() => (expanded = { ...expanded, [app.id]: !expanded[app.id] })} on:keydown={(e) => e.key === 'Enter' && (expanded = { ...expanded, [app.id]: !expanded[app.id] })}>
-                <span class="dot {app.health}" title={$t(`kube.health.${app.health}`)} />
-                <div class="main">
-                  <div class="line1">
-                    <span class="name">{app.name}</span>
-                    <span class="what">· {roleLabel(app.role)}</span>
-                    <span class="state {app.health}">· {readyText(app)}</span>
-                    {#if busy[app.id]}<span class="what">· {$t('kube.working')}</span>{/if}
+        <div class="split" class:withside={!!sel}>
+          <div class="list">
+            <p class="summary">{summary}</p>
+
+            {#each attention as app (app.id)}
+              {@const p = app.problems[0]}
+              {@const fixes = p ? fixesFor(app, p, ns) : []}
+              <div class="card {app.health}" class:sel={sel?.id === app.id}>
+                <button class="cardhead" on:click={() => select(app)}>
+                  <span class="dot {app.health}" />
+                  <span class="name">{app.name}</span>
+                  <span class="what">{roleLabel(app.role)} · {readyText(app)}</span>
+                  {#if busy[app.id]}<span class="what">{$t('kube.working')}</span>{/if}
+                </button>
+                {#if p}
+                  <p class="ptxt">{problemText(p, app)}{#if p.since}<span class="when">{' ' + $t('kube.since', { when: since(p.since) })}</span>{/if}</p>
+                  {#if p.detail}<p class="tech">{p.detail}</p>{/if}
+                  {#if app.problems.length > 1 && !moreOpen[app.id]}<p class="what">{$t(app.problems.length === 2 ? 'kube.moreProblems.one' : 'kube.moreProblems.other', { n: app.problems.length - 1 })}</p>{/if}
+                {:else}
+                  <p class="ptxt">{$t('kube.notAllReady', { ready: app.ready, desired: app.desired })}</p>
+                {/if}
+                <div class="cardacts">
+                  {#if fixes[0]}
+                    <button class="primary" on:click={() => run(fixes[0].action)}>{fixLabel(fixes[0])}…</button>
+                  {:else if app.pods.length}
+                    <button class="primary" on:click={() => showLogs(app.kind === 'Pod' ? `pod/${app.name}` : app.id, app.containers, !!p?.pod && ['crashloop', 'restarts'].includes(p.code))}>{$t('kube.logs.button')}</button>
+                  {/if}
+                  {#if fixes.length > 1 || app.problems.length > 1 || (p?.pod && ['oom', 'crashloop', 'restarts'].includes(p.code))}
+                    <button class="link" on:click={() => (moreOpen = { ...moreOpen, [app.id]: !moreOpen[app.id] })}>{moreOpen[app.id] ? $t('kube.lessOptions') : $t('kube.otherOptions')}</button>
+                  {/if}
+                  <button class="link" on:click={() => askClaude(app, p)}>{$t('kube.claude.ask')}</button>
+                </div>
+                {#if moreOpen[app.id]}
+                  {#each app.problems.slice(1) as q}<p class="ptxt">{problemText(q, app)}</p>{/each}
+                  <div class="cardacts more">
+                    {#each fixes.slice(1) as f}<button class="ghost" on:click={() => run(f.action)}>{fixLabel(f)}…</button>{/each}
+                    {#if p?.pod && ['oom', 'crashloop', 'restarts'].includes(p.code)}
+                      <button class="ghost" on:click={() => p?.pod && showLogs(`pod/${p.pod}`, app.containers, true)}>{$t('kube.logs.previousButton')}</button>
+                    {/if}
                   </div>
-                  <div class="tech">{techLine(app, $t)}</div>
-                </div>
-                <div class="acts" on:click|stopPropagation on:keydown|stopPropagation role="presentation">
-                  {#if app.pods.length}
-                    <button class="ghost" on:click={() => showLogs(app.kind === 'Pod' ? `pod/${app.name}` : app.id, app.containers)}>{$t('kube.logs.button')}</button>
-                    <button class="ghost" on:click={async () => { const p = await pickPod(app); if (p) shell(p) }}>{$t('kube.terminal')}</button>
-                  {/if}
-                  {#if forwardTarget(app)}
-                    <button class="ghost" on:click={() => forward(app)}>{app.role === 'database' || app.role === 'cache' || app.role === 'queue' ? $t('kube.fwd.connect') : $t('kube.fwd.open')}</button>
-                  {/if}
-                  {#if app.kind === 'CronJob'}
-                    <button class="ghost" on:click={() => run({ action: 'runCron', namespace: ns, target: app.id })}>{$t('kube.cron.runNow')}</button>
-                  {/if}
-                </div>
+                {/if}
               </div>
-              {#each app.problems as p}
-                <div class="problem {p.severity}">
-                  <div class="ptxt">{problemText(p, app)}{#if p.since}<span class="when">{' · ' + $t('kube.since', { when: since(p.since) })}</span>{/if}</div>
-                  {#if p.detail || p.pod}<div class="tech">{[p.detail, (p.pods ?? [p.pod]).join(', ')].filter(Boolean).join(' · ')}</div>{/if}
-                  <div class="fixes">
-                    {#each fixesFor(app, p, ns) as f}
-                      <button class="ghost" on:click={() => run(f.action)}>{fixLabel(f)}…</button>
-                    {/each}
-                    {#if ['oom', 'crashloop', 'restarts'].includes(p.code) && p.pod}
-                      <button class="ghost" on:click={() => showLogs(`pod/${p.pod}`, app.containers, true)}>{$t('kube.logs.previousButton')}</button>
-                    {/if}
-                    <button class="ghost claude" on:click={() => askClaude(app, p)}>{$t('kube.claude.ask')}</button>
-                  </div>
+            {/each}
+
+            {#each [{ key: 'ok', list: healthy }, { key: 'idle', list: idle }] as group (group.key)}
+              {#if group.list.length}
+                <p class="sec">{$t(`kube.sec.${group.key}`)}</p>
+                {#each group.list as app (app.id)}
+                  <button class="row" class:sel={sel?.id === app.id} on:click={() => select(app)}>
+                    <span class="dot {app.health}" />
+                    <span class="name">{app.name}</span>
+                    <span class="what">{roleLabel(app.role)} · {readyText(app)}</span>
+                    {#if busy[app.id]}<span class="what">{$t('kube.working')}</span>{/if}
+                  </button>
+                {/each}
+              {/if}
+            {/each}
+          </div>
+
+          {#if sel}
+            {@const app = sel}
+            <aside class="side">
+              <div class="sidehead">
+                <div>
+                  <strong>{app.name}</strong>
+                  <div class="what">{roleLabel(app.role)} · {readyText(app)}</div>
                 </div>
+                <button class="icon" title={$t('common.close')} aria-label={$t('common.close')} on:click={() => (selected = null)}><Icon name="x" size={13} /></button>
+              </div>
+              {#each app.urls as u}
+                <button class="link url" on:click={() => api.webOpenExternal(u)}><Icon name="external" size={12} /> {u}</button>
               {/each}
-              {#if expanded[app.id]}
-                <div class="detail">
-                  {#if app.image}<div class="tech">{[`${$t('kube.image')}: ${app.image}`, app.memLimit ? $t('kube.memLimit', { mem: app.memLimit }) : ''].filter(Boolean).join(' · ')}</div>{/if}
-                  {#if app.pods.length}
-                    <table>
-                      <thead><tr><th>{$t('kube.col.pod')}</th><th>{$t('kube.col.state')}</th><th>{$t('kube.col.restarts')}</th><th>{$t('kube.col.node')}</th><th>{$t('kube.col.age')}</th><th /></tr></thead>
-                      <tbody>
-                        {#each app.pods as pod (pod.name)}
-                          <tr>
-                            <td class="mono">{pod.name}</td>
-                            <td class:badtxt={pod.problem?.severity === 'bad'}>{pod.problem ? pod.problem.detail?.split(' ')[0] || pod.phase : pod.phase}</td>
-                            <td>{pod.restarts}</td>
-                            <td><button class="link" title={$t('kube.nodeSshTip')} on:click={() => nodeSsh(pod.node)}>{pod.node}</button></td>
-                            <td>{since(pod.started)}</td>
-                            <td class="podacts">
-                              <button class="icon" title={$t('kube.logs.button')} aria-label={$t('kube.logs.button')} on:click={() => showLogs(`pod/${pod.name}`, pod.containers)}><Icon name="file" size={12} /></button>
-                              <button class="icon" title={$t('kube.terminal')} aria-label={$t('kube.terminal')} on:click={() => shell(pod)} disabled={pod.phase !== 'Running'}><Icon name="terminal" size={12} /></button>
-                              <button class="icon" title={$t('kube.files.button')} aria-label={$t('kube.files.button')} on:click={() => (panel = { type: 'files', pod: pod.name, containers: pod.containers })} disabled={pod.phase !== 'Running'}><Icon name="folder" size={12} /></button>
-                              {#if app.kind !== 'Pod'}<button class="icon" title={$t('kube.act.deletePodTip')} aria-label={$t('kube.act.deletePodTip')} on:click={() => run({ action: 'deletePod', namespace: ns, target: `pod/${pod.name}` })}><Icon name="trash" size={12} /></button>{/if}
-                            </td>
-                          </tr>
-                        {/each}
-                      </tbody>
-                    </table>
-                  {/if}
-                  <div class="more">
-                    {#each app.services as s}
-                      {#each s.ports as p}
-                        <button class="ghost" on:click={() => forward(app, `service/${s.name}`, p.port)}>{$t('kube.fwd.port', { name: s.name, port: p.port })}</button>
-                      {/each}
-                    {/each}
-                    {#each app.urls as u}
-                      <button class="ghost" on:click={() => api.webOpenExternal(u)}><Icon name="external" size={12} /> {u}</button>
-                    {/each}
-                    {#if ['Deployment', 'StatefulSet', 'DaemonSet'].includes(app.kind)}
-                      <button class="ghost" on:click={() => run({ action: 'restart', namespace: ns, target: app.id })}>{$t('kube.act.restartButton')}…</button>
-                      <button class="ghost" on:click={() => memoryApp(app)}>{$t('kube.act.memoryButton')}…</button>
-                    {/if}
-                    {#if app.kind === 'Deployment' || app.kind === 'StatefulSet'}
-                      <button class="ghost" on:click={() => scaleApp(app)}>{$t('kube.act.scaleButton')}…</button>
-                    {/if}
-                    {#if app.kind === 'Deployment'}
-                      <button class="ghost" on:click={() => loadRevisions(app)}>{$t('kube.rev.button')}</button>
-                    {/if}
-                    <button class="ghost claude" on:click={() => askClaude(app)}>{$t('kube.claude.ask')}</button>
+              <div class="sideacts">
+                {#if forwardTarget(app)}
+                  <button on:click={() => forward(app)}><Icon name="ports" size={13} /> {app.role === 'database' || app.role === 'cache' || app.role === 'queue' ? $t('kube.fwd.connect') : $t('kube.fwd.open')}</button>
+                {/if}
+                {#if app.pods.length}
+                  <button on:click={() => showLogs(app.kind === 'Pod' ? `pod/${app.name}` : app.id, app.containers)}><Icon name="file" size={13} /> {$t('kube.logs.button')}</button>
+                  <button on:click={async () => { const p = await pickPod(app); if (p) shell(p) }}><Icon name="terminal" size={13} /> {$t('kube.terminal')}</button>
+                  <button on:click={async () => { const p = await pickPod(app); if (p) panel = { type: 'files', pod: p.name, containers: p.containers } }}><Icon name="folder" size={13} /> {$t('kube.files.button')}</button>
+                {/if}
+                {#if app.kind === 'CronJob'}
+                  <button on:click={() => run({ action: 'runCron', namespace: ns, target: app.id })}><Icon name="refresh" size={13} /> {$t('kube.cron.runNow')}</button>
+                {/if}
+              </div>
+
+              {#if ['Deployment', 'StatefulSet', 'DaemonSet'].includes(app.kind)}
+                <button class="fold" on:click={() => (sideMore = !sideMore)}>{sideMore ? '▾' : '▸'} {$t('kube.moreActions')}</button>
+                {#if sideMore}
+                  <div class="sideacts small">
+                    <button class="ghost" on:click={() => run({ action: 'restart', namespace: ns, target: app.id })}>{$t('kube.act.restartButton')}…</button>
+                    {#if app.kind !== 'DaemonSet'}<button class="ghost" on:click={() => scaleApp(app)}>{$t('kube.act.scaleButton')}…</button>{/if}
+                    <button class="ghost" on:click={() => memoryApp(app)}>{$t('kube.act.memoryButton')}…</button>
+                    {#if app.kind === 'Deployment'}<button class="ghost" on:click={() => loadRevisions(app)}>{$t('kube.rev.button')}</button>{/if}
                   </div>
                   {#if revisions[app.id]}
                     <ul class="revs">
                       {#each revisions[app.id] as r (r.revision)}
                         <li>
-                          <span class="mono">#{r.revision}</span>
-                          <span class="mono">{r.image}</span>
+                          <span class="mono">#{r.revision} {imageTag(r.image)}</span>
                           <span class="when">{since(r.created)}</span>
-                          {#if r.current}<span class="cur">{$t('kube.rev.current')}</span>{:else}<button class="ghost" on:click={() => run({ action: 'undo', namespace: ns, target: app.id, revision: r.revision })}>{$t('kube.rev.back')}…</button>{/if}
+                          {#if r.current}<span class="cur">{$t('kube.rev.current')}</span>{:else}<button class="link" on:click={() => run({ action: 'undo', namespace: ns, target: app.id, revision: r.revision })}>{$t('kube.rev.back')}…</button>{/if}
                         </li>
                       {/each}
                     </ul>
                   {/if}
-                </div>
+                {/if}
               {/if}
-            </li>
-          {/each}
-        </ul>
+
+              <button class="fold" on:click={() => (sideTech = !sideTech)}>{sideTech ? '▾' : '▸'} {$t('kube.techDetails')}</button>
+              {#if sideTech}
+                <dl class="tech-list">
+                  <dt>{$t('kube.col.kind')}</dt><dd>{app.kind}</dd>
+                  {#if app.image}<dt>{$t('kube.image')}</dt><dd class="mono">{app.image}</dd>{/if}
+                  {#if app.memLimit}<dt>{$t('kube.memLimitLabel')}</dt><dd>{app.memLimit}</dd>{/if}
+                  {#each app.services as s}<dt>{$t('kube.serviceLabel')}</dt><dd class="mono">{s.name} ({s.type}) {s.ports.map((p) => p.port).join(', ')}</dd>{/each}
+                  {#each app.disks as d}<dt>{$t('kube.diskLabel')}</dt><dd class="mono">{d.name} · {d.size || '?'}</dd>{/each}
+                  {#if app.schedule}<dt>{$t('kube.scheduleLabel')}</dt><dd class="mono">{app.schedule}</dd>{/if}
+                </dl>
+                {#if app.pods.length}
+                  <p class="sec">{$t('kube.adv.pods')}</p>
+                  <ul class="pods">
+                    {#each app.pods as pod (pod.name)}
+                      <li>
+                        <span class="dot {pod.problem ? pod.problem.severity : pod.ready ? 'ok' : 'warn'}" />
+                        <span class="mono pname" title={pod.name}>{pod.name}</span>
+                        <span class="what">{$t('kube.podLine', { restarts: pod.restarts, node: pod.node || '?' })}</span>
+                        <span class="podacts">
+                          <button class="icon" title={$t('kube.logs.button')} aria-label={$t('kube.logs.button')} on:click={() => showLogs(`pod/${pod.name}`, pod.containers)}><Icon name="file" size={12} /></button>
+                          <button class="icon" title={$t('kube.terminal')} aria-label={$t('kube.terminal')} on:click={() => shell(pod)} disabled={pod.phase !== 'Running'}><Icon name="terminal" size={12} /></button>
+                          {#if pod.node}<button class="icon" title={$t('kube.nodeSshTip')} aria-label={$t('kube.nodeSshTip')} on:click={() => nodeSsh(pod.node)}><Icon name="server" size={12} /></button>{/if}
+                          {#if app.kind !== 'Pod'}<button class="icon" title={$t('kube.act.deletePodTip')} aria-label={$t('kube.act.deletePodTip')} on:click={() => run({ action: 'deletePod', namespace: ns, target: `pod/${pod.name}` })}><Icon name="trash" size={12} /></button>{/if}
+                        </span>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              {/if}
+            </aside>
+          {/if}
+        </div>
       {/if}
     {:else if view === 'changes'}
       <div class="toolbar">
@@ -564,6 +615,7 @@
       {:else if !changes.length}
         <div class="note">{$t('kube.changes.none')}</div>
       {:else}
+        <p class="summary">{$t('kube.changes.summary', { rollouts: changes.filter((c) => c.type === 'rollout').length, restarts: changes.filter((c) => c.type === 'restart').length, warnings: changes.filter((c) => c.type === 'warning').length })}</p>
         <ul class="changes">
           {#each changes as c}
             <li class={c.type}>
@@ -608,32 +660,6 @@
             {/each}
           </ul>
         {/if}
-      {/if}
-    {:else if view === 'advanced'}
-      {#if !overview}
-        <div class="note">{$t('kube.loading')}</div>
-      {:else}
-        <h3>{$t('kube.adv.workloads')}</h3>
-        <table class="adv">
-          <thead><tr><th>{$t('kube.col.kind')}</th><th>{$t('kube.col.name')}</th><th>{$t('kube.col.ready')}</th><th>{$t('kube.image')}</th></tr></thead>
-          <tbody>
-            {#each apps as a (a.id)}<tr><td>{a.kind}</td><td class="mono">{a.name}</td><td>{a.ready}/{a.desired}</td><td class="mono">{a.image}</td></tr>{/each}
-          </tbody>
-        </table>
-        <h3>{$t('kube.adv.pods')}</h3>
-        <table class="adv">
-          <thead><tr><th>{$t('kube.col.name')}</th><th>{$t('kube.col.state')}</th><th>{$t('kube.col.restarts')}</th><th>{$t('kube.col.node')}</th><th>{$t('kube.col.ip')}</th></tr></thead>
-          <tbody>
-            {#each allPods as { pod } (pod.name)}<tr><td class="mono">{pod.name}</td><td>{pod.phase}</td><td>{pod.restarts}</td><td>{pod.node}</td><td class="mono">{pod.ip}</td></tr>{/each}
-          </tbody>
-        </table>
-        <h3>{$t('kube.adv.services')}</h3>
-        <table class="adv">
-          <thead><tr><th>{$t('kube.col.name')}</th><th>{$t('kube.col.kind')}</th><th>{$t('kube.col.ports')}</th></tr></thead>
-          <tbody>
-            {#each allServices as { svc } (svc.name)}<tr><td class="mono">{svc.name}</td><td>{svc.type}</td><td class="mono">{svc.ports.map((p) => p.port + (p.nodePort ? `:${p.nodePort}` : '')).join(', ')}</td></tr>{/each}
-          </tbody>
-        </table>
       {/if}
     {/if}
   </div>
@@ -713,9 +739,6 @@
     color: var(--text);
     border-bottom-color: var(--signal);
   }
-  nav button.adv:not(.on) {
-    opacity: 0.75;
-  }
   .count {
     font-size: 10px;
     padding: 0 5px;
@@ -768,32 +791,88 @@
     color: var(--warning);
     border-bottom: 1px solid var(--border);
   }
-  .apps {
-    list-style: none;
-    margin: 0;
-    padding: 0;
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 100%;
   }
-  .app {
-    border-bottom: 1px solid var(--border);
+  .split.withside {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+  .list {
+    padding: 4px 0 16px;
+    min-width: 0;
+  }
+  .summary {
+    margin: 14px 16px 10px;
+    font-size: 15px;
+  }
+  .sec {
+    margin: 14px 16px 4px;
+    font-size: 11px;
+    color: var(--text-2);
+  }
+  .card {
+    margin: 8px 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--danger);
+  }
+  .card.warn {
+    border-color: var(--warning);
+  }
+  .card.sel {
+    background: var(--bg-2);
+  }
+  .cardhead,
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: var(--text);
+    text-align: left;
+    font: inherit;
   }
   .row {
-    display: grid;
-    grid-template-columns: 14px minmax(0, 1fr) auto;
-    gap: 10px;
-    align-items: start;
-    padding: 9px 12px;
-    cursor: default;
-    outline: none;
+    padding: 7px 16px;
   }
   .row:hover,
-  .row:focus-visible {
+  .row.sel {
     background: var(--bg-3);
+  }
+  .ptxt {
+    margin: 8px 0 0;
+    line-height: 1.55;
+  }
+  .card .tech {
+    margin: 2px 0 0;
+  }
+  .card > .what {
+    margin: 4px 0 0;
+  }
+  .cardacts {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+  .cardacts.more {
+    gap: 6px;
+  }
+  .cardacts button.primary,
+  .cardacts button.ghost {
+    font-size: 12px;
+    padding: 3px 10px;
   }
   .dot {
     width: 9px;
     height: 9px;
     border-radius: 50%;
-    margin-top: 5px;
+    flex: none;
     background: var(--text-2);
   }
   .dot.ok {
@@ -812,30 +891,26 @@
   .when {
     color: var(--text-2);
   }
-  .state.bad,
   .badtxt {
     color: var(--danger);
-  }
-  .state.warn {
-    color: var(--warning);
   }
   .tech {
     color: var(--text-2);
     font-size: 11px;
     font-family: var(--mono);
-    margin-top: 2px;
     overflow-wrap: anywhere;
   }
-  .acts,
-  .fixes,
-  .more {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
+  .link {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: var(--text-2);
+    font-size: 12px;
+    text-decoration: underline dotted;
   }
-  .acts button,
-  .fixes button,
-  .more button,
+  .link:hover {
+    color: var(--text);
+  }
   .pact button,
   .toolbar button {
     font-size: 12px;
@@ -844,63 +919,114 @@
   .claude {
     border-color: var(--accent) !important;
   }
-  .problem {
-    margin: 0 12px 10px 36px;
-    padding: 8px 10px;
-    border: 1px solid var(--danger);
-    line-height: 1.5;
+  .side {
+    border-left: 1px solid var(--border);
+    background: var(--bg-2);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
   }
-  .problem.warn {
-    border-color: var(--warning);
+  .sidehead {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
   }
-  .fixes {
-    margin-top: 6px;
+  .sidehead strong {
+    font-size: 14px;
   }
-  .detail {
-    padding: 4px 12px 12px 36px;
+  .url {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    text-align: left;
+    overflow-wrap: anywhere;
   }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 6px 0;
+  .sideacts {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sideacts button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    justify-content: flex-start;
     font-size: 12px;
   }
-  th {
-    text-align: left;
-    font-weight: normal;
-    color: var(--text-2);
-    border-bottom: 1px solid var(--border);
-    padding: 3px 6px;
+  .sideacts.small {
+    flex-direction: row;
+    flex-wrap: wrap;
   }
-  td {
-    padding: 3px 6px;
-    border-bottom: 1px solid var(--border);
-  }
-  .podacts {
-    white-space: nowrap;
-    text-align: right;
-  }
-  .link {
+  .fold {
     background: transparent;
     border: 0;
-    padding: 0;
-    color: var(--text);
-    text-decoration: underline dotted;
+    border-top: 1px solid var(--border);
+    padding: 8px 0 0;
+    color: var(--text-2);
+    text-align: left;
+    font-size: 12px;
   }
-  .more {
-    margin-top: 6px;
+  .fold:hover {
+    color: var(--text);
+  }
+  .tech-list {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 3px 10px;
+    margin: 0;
+    font-size: 11px;
+  }
+  .tech-list dt {
+    color: var(--text-2);
+  }
+  .tech-list dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .side .sec {
+    margin: 4px 0 0;
+  }
+  .pods {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 11px;
+  }
+  .pods li {
+    display: grid;
+    grid-template-columns: 10px minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: center;
+    padding: 3px 0;
+  }
+  .pods .what {
+    grid-column: 2;
+  }
+  .pods .podacts {
+    grid-row: 1;
+    grid-column: 3;
+    white-space: nowrap;
+  }
+  .pname {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .revs {
     list-style: none;
-    margin: 8px 0 0;
+    margin: 0;
     padding: 0;
-    font-size: 12px;
+    font-size: 11px;
   }
   .revs li {
     display: flex;
-    gap: 10px;
+    gap: 8px;
     align-items: center;
-    padding: 3px 0;
+    flex-wrap: wrap;
+    padding: 2px 0;
   }
   .cur {
     color: var(--signal);
@@ -1008,16 +1134,6 @@
   }
   .findings li.save .sev {
     color: var(--signal);
-  }
-  h3 {
-    font-size: 12px;
-    font-weight: normal;
-    color: var(--text-2);
-    margin: 12px 12px 0;
-  }
-  table.adv {
-    margin: 4px 12px 8px;
-    width: calc(100% - 24px);
   }
   .fwdbar {
     display: flex;

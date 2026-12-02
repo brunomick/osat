@@ -1516,22 +1516,19 @@
     "emptyNs": "There are no apps in the {ns} namespace.",
     "partial": "Your user can't see everything in this namespace (missing: {kinds}). What you see may be incomplete.",
     "noLimit": "no limit",
-    "copies": "{ready} of {desired} copies running",
-    "stopped": "stopped (0 copies)",
+    "copies": "{ready} of {desired} replicas ready",
+    "stopped": "stopped (0 replicas)",
     "since": "since {when}",
     "image": "Image",
-    "memLimit": "memory limit {mem}",
-    "disk": "{size} disk",
     "terminal": "Terminal",
-    "noRunningPod": "There's no running copy to get into.",
-    "pickPod": "Which copy?",
+    "noRunningPod": "There's no running pod.",
+    "pickPod": "Which pod?",
     "nodeSshTip": "Open an SSH terminal on this node (if you have it saved as a connection)",
     "nodeNoConn": "There's no saved connection for the node {node} ({addrs}). Add one to get in with a click.",
     "view": {
       "apps": "Apps",
       "changes": "What changed?",
-      "scan": "Review",
-      "advanced": "Advanced view"
+      "scan": "Review"
     },
     "health": {
       "ok": "working fine",
@@ -1586,23 +1583,23 @@
       "memory": "Give it more memory ({mem})",
       "undo": "Go back to the previous version",
       "restart": "Restart",
-      "deletePod": "Delete that copy so a new one is created"
+      "deletePod": "Delete that pod so a new one is created"
     },
     "act": {
       "restart": "Restart {name}",
       "undo": "Roll {name} back to the previous version",
       "undoTo": "Roll {name} back to version #{rev}",
-      "scale": "Set {name} to {n} copies",
+      "scale": "Scale {name} to {n} replicas",
       "memory": "Change the memory limit of {name} to {mem}",
       "runCron": "Run {name} now",
-      "deletePod": "Delete the copy {name}",
+      "deletePod": "Delete the pod {name}",
       "explain": {
-        "restart": "New copies are created one at a time and the old ones are shut down once they're ready. With a single copy there may be a few seconds without service.",
+        "restart": "New pods are created one at a time and the old ones are shut down once they're ready. With a single replica there may be a few seconds without service.",
         "undo": "Goes back to the version that was running before the last change (image and configuration), with the same gradual replacement as a restart.",
-        "scale": "Changes how many copies run at the same time. With 0 the app is stopped.",
-        "memory": "Changes the maximum memory the container can use. Copies are replaced one at a time to apply it.",
+        "scale": "Changes how many replicas (pods) run at the same time. With 0 the app is stopped.",
+        "memory": "Changes the maximum memory the container can use. Pods are replaced one at a time to apply it.",
         "runCron": "Runs the task now, once, without waiting for its schedule.",
-        "deletePod": "Deletes that copy. Its controller creates a new one right away."
+        "deletePod": "Deletes that pod. Its controller creates a new one right away."
       },
       "command": "Command",
       "reason": "Why",
@@ -1612,7 +1609,7 @@
       "prodConfirmTitle": "Production confirmation",
       "prodConfirmMsg": "Type the namespace ({ns}) to confirm.",
       "prodMismatch": "The namespace doesn't match: nothing was done.",
-      "scaleTitle": "Copies of {name}",
+      "scaleTitle": "Replicas of {name}",
       "scaleMsg": "It has {n} now. How many do you want (0 to 100)?",
       "scaleBad": "It has to be a whole number from 0 to 100.",
       "memoryTitle": "Memory of {name}",
@@ -1620,8 +1617,8 @@
       "pickContainer": "Which container?",
       "restartButton": "Restart",
       "memoryButton": "Change memory",
-      "scaleButton": "Change copies",
-      "deletePodTip": "Delete this copy (a new one is created)"
+      "scaleButton": "Change replicas",
+      "deletePodTip": "Delete this pod (a new one is created)"
     },
     "rev": {
       "button": "Previous versions",
@@ -1629,21 +1626,10 @@
       "back": "Go back to this one"
     },
     "col": {
-      "pod": "Copy (pod)",
-      "state": "Status",
-      "restarts": "Restarts",
-      "node": "Node",
-      "age": "Started",
-      "kind": "Kind",
-      "name": "Name",
-      "ready": "Ready",
-      "ports": "Ports",
-      "ip": "IP"
+      "kind": "Kind"
     },
     "adv": {
-      "workloads": "Workloads",
-      "pods": "Pods",
-      "services": "Services"
+      "pods": "Pods"
     },
     "logs": {
       "button": "Logs",
@@ -1678,7 +1664,7 @@
       "stop": "Stop the forward"
     },
     "changes": {
-      "intro": "What happened in this namespace, newest first: new versions, restarts, copy changes and Kubernetes warnings.",
+      "intro": "What happened in this namespace, newest first: new versions, restarts, replica changes and Kubernetes warnings.",
       "window": "Period",
       "h1": "Last hour",
       "h6": "Last 6 hours",
@@ -1690,9 +1676,10 @@
         "rollout": "new version",
         "restart": "restart",
         "warning": "warning",
-        "scale": "copies",
+        "scale": "replicas",
         "event": "event"
-      }
+      },
+      "summary": "In this period · new versions: {rollouts} · restarts: {restarts} · warnings: {warnings}"
     },
     "scan": {
       "running": "Reviewing the namespace…",
@@ -1766,6 +1753,46 @@
       "empty": "There are no contexts in the kubeconfig",
       "loading": "Reading the kubeconfig…",
       "noSsh": "Add an SSH connection first."
-    }
+    },
+    "sum": {
+      "allOk": {
+        "one": "The app is working fine.",
+        "other": "All {n} apps are working fine."
+      },
+      "bad": {
+        "one": "1 app has a problem.",
+        "other": "{n} apps have problems."
+      },
+      "warn": {
+        "one": "1 has warnings.",
+        "other": "{n} have warnings."
+      },
+      "ok": {
+        "one": "1 is working fine.",
+        "other": "{n} are working fine."
+      },
+      "idle": {
+        "one": "1 is stopped.",
+        "other": "{n} are stopped."
+      }
+    },
+    "sec": {
+      "ok": "Working fine",
+      "idle": "Stopped"
+    },
+    "moreProblems": {
+      "one": "And 1 more problem.",
+      "other": "And {n} more problems."
+    },
+    "notAllReady": "{ready} of {desired} replicas are ready.",
+    "otherOptions": "More options",
+    "lessOptions": "Fewer options",
+    "moreActions": "More actions",
+    "techDetails": "Technical details",
+    "memLimitLabel": "Memory limit",
+    "serviceLabel": "Service",
+    "diskLabel": "Disk",
+    "scheduleLabel": "Schedule",
+    "podLine": "{restarts} restarts · node {node}"
   }
 }

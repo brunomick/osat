@@ -1516,22 +1516,19 @@
     "emptyNs": "No hay aplicaciones en el namespace {ns}.",
     "partial": "Tu usuario no puede ver todo en este namespace (faltan: {kinds}). Lo que ves puede estar incompleto.",
     "noLimit": "sin límite",
-    "copies": "{ready} de {desired} copias funcionando",
-    "stopped": "apagada (0 copias)",
+    "copies": "{ready} de {desired} réplicas listas",
+    "stopped": "apagada (0 réplicas)",
     "since": "desde {when}",
     "image": "Imagen",
-    "memLimit": "límite de memoria {mem}",
-    "disk": "disco de {size}",
     "terminal": "Terminal",
-    "noRunningPod": "No hay ninguna copia funcionando para entrar.",
-    "pickPod": "¿En qué copia?",
+    "noRunningPod": "No hay ningún pod funcionando.",
+    "pickPod": "¿En qué pod?",
     "nodeSshTip": "Abrir una terminal SSH en este nodo (si lo tenés guardado como conexión)",
     "nodeNoConn": "No hay una conexión guardada para el nodo {node} ({addrs}). Agregala para entrar con un clic.",
     "view": {
       "apps": "Aplicaciones",
       "changes": "¿Qué cambió?",
-      "scan": "Revisión",
-      "advanced": "Vista avanzada"
+      "scan": "Revisión"
     },
     "health": {
       "ok": "funciona bien",
@@ -1586,23 +1583,23 @@
       "memory": "Darle más memoria ({mem})",
       "undo": "Volver a la versión anterior",
       "restart": "Reiniciar",
-      "deletePod": "Borrar esa copia para que se cree otra"
+      "deletePod": "Borrar ese pod para que se cree otro"
     },
     "act": {
       "restart": "Reiniciar {name}",
       "undo": "Volver {name} a la versión anterior",
       "undoTo": "Volver {name} a la versión #{rev}",
-      "scale": "Dejar {name} con {n} copias",
+      "scale": "Dejar {name} con {n} réplicas",
       "memory": "Cambiar el límite de memoria de {name} a {mem}",
       "runCron": "Ejecutar {name} ahora",
-      "deletePod": "Borrar la copia {name}",
+      "deletePod": "Borrar el pod {name}",
       "explain": {
-        "restart": "Se crean copias nuevas de a una y, cuando están listas, se apagan las viejas. Si tiene una sola copia puede haber unos segundos sin servicio.",
+        "restart": "Se crean pods nuevos de a uno y, cuando están listos, se apagan los viejos. Con una sola réplica puede haber unos segundos sin servicio.",
         "undo": "Vuelve a la versión que estaba antes del último cambio (imagen y configuración), con el mismo reemplazo gradual de un reinicio.",
-        "scale": "Cambia cuántas copias corren al mismo tiempo. Con 0 la aplicación queda apagada.",
-        "memory": "Cambia el máximo de memoria que puede usar el contenedor. Las copias se reemplazan de a una para aplicarlo.",
+        "scale": "Cambia cuántas réplicas (pods) corren al mismo tiempo. Con 0 la aplicación queda apagada.",
+        "memory": "Cambia el máximo de memoria que puede usar el contenedor. Los pods se reemplazan de a uno para aplicarlo.",
         "runCron": "Corre la tarea ahora, una vez, sin esperar a su horario.",
-        "deletePod": "Borra esa copia. Su controlador crea otra enseguida."
+        "deletePod": "Borra ese pod. Su controlador crea otro enseguida."
       },
       "command": "Comando",
       "reason": "Por qué",
@@ -1612,7 +1609,7 @@
       "prodConfirmTitle": "Confirmación de producción",
       "prodConfirmMsg": "Escribí el namespace ({ns}) para confirmar.",
       "prodMismatch": "El namespace no coincide: no se hizo nada.",
-      "scaleTitle": "Copias de {name}",
+      "scaleTitle": "Réplicas de {name}",
       "scaleMsg": "Ahora tiene {n}. ¿Cuántas querés (de 0 a 100)?",
       "scaleBad": "Tiene que ser un número entero de 0 a 100.",
       "memoryTitle": "Memoria de {name}",
@@ -1620,8 +1617,8 @@
       "pickContainer": "¿Qué contenedor?",
       "restartButton": "Reiniciar",
       "memoryButton": "Cambiar memoria",
-      "scaleButton": "Cambiar copias",
-      "deletePodTip": "Borrar esta copia (se crea otra)"
+      "scaleButton": "Cambiar réplicas",
+      "deletePodTip": "Borrar este pod (se crea otro)"
     },
     "rev": {
       "button": "Versiones anteriores",
@@ -1629,21 +1626,10 @@
       "back": "Volver a esta"
     },
     "col": {
-      "pod": "Copia (pod)",
-      "state": "Estado",
-      "restarts": "Reinicios",
-      "node": "Nodo",
-      "age": "Arrancó",
-      "kind": "Tipo",
-      "name": "Nombre",
-      "ready": "Listas",
-      "ports": "Puertos",
-      "ip": "IP"
+      "kind": "Tipo"
     },
     "adv": {
-      "workloads": "Cargas de trabajo",
-      "pods": "Pods",
-      "services": "Servicios"
+      "pods": "Pods"
     },
     "logs": {
       "button": "Logs",
@@ -1678,7 +1664,7 @@
       "stop": "Detener el reenvío"
     },
     "changes": {
-      "intro": "Lo que pasó en este namespace, lo más nuevo arriba: versiones nuevas, reinicios, cambios de copias y avisos de Kubernetes.",
+      "intro": "Lo que pasó en este namespace, lo más nuevo arriba: versiones nuevas, reinicios, cambios de réplicas y avisos de Kubernetes.",
       "window": "Período",
       "h1": "Última hora",
       "h6": "Últimas 6 horas",
@@ -1690,9 +1676,10 @@
         "rollout": "versión nueva",
         "restart": "reinicio",
         "warning": "aviso",
-        "scale": "copias",
+        "scale": "réplicas",
         "event": "evento"
-      }
+      },
+      "summary": "En este período · versiones nuevas: {rollouts} · reinicios: {restarts} · avisos: {warnings}"
     },
     "scan": {
       "running": "Revisando el namespace…",
@@ -1766,6 +1753,46 @@
       "empty": "No hay contextos en el kubeconfig",
       "loading": "Leyendo el kubeconfig…",
       "noSsh": "Primero agregá una conexión SSH."
-    }
+    },
+    "sum": {
+      "allOk": {
+        "one": "La aplicación funciona bien.",
+        "other": "Las {n} aplicaciones funcionan bien."
+      },
+      "bad": {
+        "one": "1 aplicación tiene un problema.",
+        "other": "{n} aplicaciones tienen problemas."
+      },
+      "warn": {
+        "one": "1 tiene avisos.",
+        "other": "{n} tienen avisos."
+      },
+      "ok": {
+        "one": "1 funciona bien.",
+        "other": "{n} funcionan bien."
+      },
+      "idle": {
+        "one": "1 está apagada.",
+        "other": "{n} están apagadas."
+      }
+    },
+    "sec": {
+      "ok": "Funcionan bien",
+      "idle": "Apagadas"
+    },
+    "moreProblems": {
+      "one": "Y 1 problema más.",
+      "other": "Y {n} problemas más."
+    },
+    "notAllReady": "Hay {ready} de {desired} réplicas listas.",
+    "otherOptions": "Más opciones",
+    "lessOptions": "Menos opciones",
+    "moreActions": "Más acciones",
+    "techDetails": "Detalles técnicos",
+    "memLimitLabel": "Límite de memoria",
+    "serviceLabel": "Servicio",
+    "diskLabel": "Disco",
+    "scheduleLabel": "Horario",
+    "podLine": "{restarts} reinicios · nodo {node}"
   }
 }
