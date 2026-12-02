@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.1-beta.1] - 2026-12-02
+
+Beta version: it brings changes that are still being tested.
+
+### Fixed
+
+- **"Replace key and connect" no longer repeats the server key changed warning** when the old key was in the PC's OpenSSH `known_hosts` (`~/.ssh/known_hosts`, from having connected with `ssh` before): it now trusts the new key when you accept the change. The OpenSSH `known_hosts` is left untouched.
+- **With the VPN on, local destinations go out directly** (`localhost`, `127.0.0.0/8`, `::1`): for example, mongosh to a `kubectl port-forward` on the PC. Private networks still go through the VPN.
+
 ## [1.4.0-beta.1] - 2026-12-01
 
 Beta version: it brings changes that are still being tested.

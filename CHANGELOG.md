@@ -6,6 +6,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [1.4.1-beta.1] - 2026-12-02
+
+Versión beta: trae cambios que todavía se están probando.
+
+### Corregido
+
+- **"Reemplazar clave y conectar" ya no repite el aviso de que la clave del servidor cambió** cuando la clave vieja estaba en el `known_hosts` de OpenSSH de la PC (`~/.ssh/known_hosts`, de haberse conectado antes con `ssh`): ahora confía en la clave nueva al aceptar el cambio. El `known_hosts` de OpenSSH no se toca.
+- **Con la VPN activada, los destinos locales salen directo** (`localhost`, `127.0.0.0/8`, `::1`): por ejemplo, mongosh hacia un `kubectl port-forward` en la PC. Las redes privadas siguen por la VPN.
+
 ## [1.4.0-beta.1] - 2026-12-01
 
 Versión beta: trae cambios que todavía se están probando.
