@@ -136,10 +136,11 @@ func openMongo(t *testing.T, m *Manager, req ConnectRequest) SessionInfo {
 	return SessionInfo{}
 }
 
-// waitMongosh espera más que waitFor: mongosh tarda unos segundos en arrancar.
+// waitMongosh espera más que waitFor: mongosh tarda unos segundos en arrancar
+// (en los runners de Windows de GitHub, la primera vez pasó los 30 s).
 func waitMongosh(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(90 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal(what)
 		}

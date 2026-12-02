@@ -188,6 +188,11 @@ func TestSOCKSDialFailures(t *testing.T) {
 	if got := request(t, c, 1, 1, []byte{1, 2, 3, 4}, 80); got[1] != 0x05 {
 		t.Fatalf("respuesta = %v, quería 05", got)
 	}
+	// La respuesta sale antes de que se anote el error; cuando osat cierra la
+	// conexión ya está anotado.
+	if _, err := c.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("la conexión tenía que cerrarse: %v", err)
+	}
 	if s := r.l.Stats(); !strings.Contains(s.LastErr, "no hay nada escuchando") {
 		t.Fatalf("debería contar por qué falló: %+v", s)
 	}
