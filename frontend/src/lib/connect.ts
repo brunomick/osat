@@ -68,7 +68,6 @@ export async function connectWith<T>(conn: Connection, opts: ConnectOptions, ope
   const interactive = opts.interactive ?? true
   let secret = ''
   let saveSecret = false
-  let acceptAfterForget = ''
   // Contraseñas de los saltos (ProxyJump) pedidas en el momento, por id de conexión.
   const jumpSecrets: JumpSecrets = {}
 
@@ -131,10 +130,6 @@ export async function connectWith<T>(conn: Connection, opts: ConnectOptions, ope
         }
 
         case 'HOSTKEY_UNKNOWN': {
-          if (acceptAfterForget && acceptAfterForget === d.fingerprint) {
-            await api.trustHostKey(d.host, d.fingerprint)
-            break
-          }
           if (!(await confirmHostKey(ke))) throw new CancelledError()
           await api.trustHostKey(d.host, d.fingerprint)
           break
@@ -142,8 +137,10 @@ export async function connectWith<T>(conn: Connection, opts: ConnectOptions, ope
 
         case 'HOSTKEY_MISMATCH': {
           if (!(await confirmHostKey(ke))) throw new CancelledError()
+          // Se confía ya en la nueva: si la vieja está en el known_hosts de OpenSSH (que osat no toca),
+          // olvidarla no alcanza y el reintento volvería a dar HOSTKEY_MISMATCH.
           await api.forgetHostKey(d.host)
-          acceptAfterForget = d.fingerprint
+          await api.trustHostKey(d.host, d.fingerprint)
           break
         }
 

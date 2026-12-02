@@ -237,11 +237,8 @@ describe('connectTab', () => {
       expect(m.openTerminal).toHaveBeenCalledTimes(1)
     })
 
-    it('HOSTKEY_MISMATCH aceptada: olvida la clave vieja y acepta la misma huella nueva sin volver a preguntar', async () => {
-      m.openTerminal
-        .mockRejectedValueOnce(hostKeyMismatch('SHA256:bbb'))
-        .mockRejectedValueOnce(hostKeyUnknown('SHA256:bbb'))
-        .mockResolvedValueOnce(info)
+    it('HOSTKEY_MISMATCH aceptada: olvida la clave vieja, confía en la nueva y reintenta', async () => {
+      m.openTerminal.mockRejectedValueOnce(hostKeyMismatch('SHA256:bbb')).mockResolvedValueOnce(info)
       m.confirmDialog.mockResolvedValue(true)
       await expect(connectTab(tab())).resolves.toBe(info)
       expect(m.confirmDialog).toHaveBeenCalledTimes(1)
@@ -251,7 +248,20 @@ describe('connectTab', () => {
       expect(m.forgetHostKey).toHaveBeenCalledWith('srv.example.com:22')
       expect(m.trustHostKey).toHaveBeenCalledWith('srv.example.com:22', 'SHA256:bbb')
       expect(m.forgetHostKey.mock.invocationCallOrder[0]).toBeLessThan(m.trustHostKey.mock.invocationCallOrder[0])
-      expect(m.openTerminal).toHaveBeenCalledTimes(3)
+      expect(m.openTerminal).toHaveBeenCalledTimes(2)
+    })
+
+    it('HOSTKEY_MISMATCH con la clave vieja en el known_hosts de OpenSSH: olvidarla no alcanza, confía en la nueva', async () => {
+      // Como el backend: el ~/.ssh/known_hosts (que osat no toca) sigue avisando hasta que se confía en la nueva.
+      m.openTerminal.mockImplementation(async () => {
+        if (m.trustHostKey.mock.calls.length === 0) throw hostKeyMismatch('SHA256:bbb')
+        return info
+      })
+      m.confirmDialog.mockResolvedValue(true)
+      await expect(connectTab(tab())).resolves.toBe(info)
+      expect(m.confirmDialog).toHaveBeenCalledTimes(1)
+      expect(m.trustHostKey).toHaveBeenCalledWith('srv.example.com:22', 'SHA256:bbb')
+      expect(m.openTerminal).toHaveBeenCalledTimes(2)
     })
 
     it('HOSTKEY_MISMATCH rechazada: CancelledError y no toca el known_hosts', async () => {
@@ -262,10 +272,10 @@ describe('connectTab', () => {
       expect(m.trustHostKey).not.toHaveBeenCalled()
     })
 
-    it('si tras olvidar la clave llega otra huella distinta, vuelve a preguntar', async () => {
+    it('si tras aceptar el cambio llega otra huella distinta, vuelve a preguntar', async () => {
       m.openTerminal
         .mockRejectedValueOnce(hostKeyMismatch('SHA256:bbb'))
-        .mockRejectedValueOnce(hostKeyUnknown('SHA256:ccc'))
+        .mockRejectedValueOnce(hostKeyMismatch('SHA256:ccc'))
         .mockResolvedValueOnce(info)
       m.confirmDialog.mockResolvedValue(true)
       await connectTab(tab())
