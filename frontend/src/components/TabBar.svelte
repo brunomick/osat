@@ -501,6 +501,6 @@ import { contextMenuAt, isMenuKey } from '../lib/treenav'
   }
   .share.shared :global(svg) {
     color: var(--signal);
-    stroke-width: 2.75;
+    stroke-width: 3.5;
   }
 </style>
