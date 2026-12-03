@@ -1232,7 +1232,7 @@
     "addIt": "Add it to Claude Code with this command (only once):",
     "copyCmd": "Copy command",
     "changeToken": "Change token",
-    "afterwards": "Then, in each terminal you want to show it, click the share button on its tab (the robot). While it is shared, that button stays highlighted. The other terminals are not visible.",
+    "afterwards": "Then, in each terminal you want to show it, click the share button on its tab (the terminal with a sparkle). While it is shared, that button stays highlighted in the theme color. The other terminals are not visible.",
     "modeGroup": "Permission mode",
     "modeLabel": "Permission mode:",
     "modeAskBold": "With permissions",

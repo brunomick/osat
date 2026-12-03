@@ -96,7 +96,7 @@ osat incluye un servidor MCP (HTTP, solo `127.0.0.1`, con token) para que un cli
 
 1. El puente viene **apagado** en una instalación nueva: no abre ningún puerto hasta que lo encendés desde **Configuración → Puente MCP** (puerto `47800`). Si ya lo tenías encendido de una versión anterior, sigue como estaba. Ahí elegís el cliente (*Claude Code*, *opencode* o *Codex*) y te muestra cómo agregarlo. Para Claude Code es este comando, una sola vez:
    `claude mcp add --transport http osat http://127.0.0.1:47800/mcp --header "Authorization: Bearer <token>"`
-2. En cada terminal que quieras mostrarle, tocá el botón de compartir de su pestaña (el robot). Mientras está compartida queda marcado; las demás no se ven. Al apagar el puente o cerrar la sesión se deja de compartir.
+2. En cada terminal que quieras mostrarle, tocá el botón de compartir de su pestaña (la terminal con una chispa). Mientras está compartida queda marcado; las demás no se ven. Al apagar el puente o cerrar la sesión se deja de compartir.
 3. Con Claude Code, pegá en `~/.claude/settings.json` las reglas de permisos que muestra el panel.
 
 **opencode**: en el panel elegí *opencode* como cliente. Muestra un bloque para `~/.config/opencode/opencode.json` (o el `opencode.json` de un proyecto) con el servidor (`type: "remote"`, `oauth: false` y el token en `headers`) y sus reglas en `permission`. Las herramientas se llaman `osat_<herramienta>`: `osat_*` queda en `ask` y las de solo lectura después, en `allow`, porque en opencode gana la última regla que coincide. Sin esas reglas opencode corre todo sin preguntar. Si cambiás el modo o el token, hay que volver a copiar el bloque.

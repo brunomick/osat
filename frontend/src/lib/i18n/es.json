@@ -1232,7 +1232,7 @@
     "addIt": "Agregalo a Claude Code con este comando (una sola vez):",
     "copyCmd": "Copiar comando",
     "changeToken": "Cambiar token",
-    "afterwards": "Después, en cada terminal que quieras mostrarle, tocá el botón de compartir de su pestaña (el robot). Mientras está compartida, ese botón queda marcado. Las demás terminales no se ven.",
+    "afterwards": "Después, en cada terminal que quieras mostrarle, tocá el botón de compartir de su pestaña (la terminal con una chispa). Mientras está compartida, ese botón queda marcado, en el color del tema. Las demás terminales no se ven.",
     "modeGroup": "Modo de permisos",
     "modeLabel": "Modo de permisos:",
     "modeAskBold": "Con permisos",

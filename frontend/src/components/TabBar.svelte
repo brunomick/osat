@@ -320,7 +320,7 @@ import { contextMenuAt, isMenuKey } from '../lib/treenav'
           on:mousedown|stopPropagation
           on:click|stopPropagation={() => toggleShare(t)}
         >
-          <Icon name="bot" size={16} />
+          <Icon name="aiTerminal" size={16} />
         </button>
       {/if}
       <button
