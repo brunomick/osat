@@ -466,6 +466,11 @@ import { contextMenuAt, isMenuKey } from '../lib/treenav'
   .tab button.icon {
     padding: 2px 4px;
   }
+  /* El botón de compartir va pegado a la "x", no a la distancia del resto. */
+  .tab button.share {
+    padding-right: 2px;
+    margin-right: -6px;
+  }
   .close,
   .pin,
   .share {
