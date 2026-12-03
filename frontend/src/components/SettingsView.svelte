@@ -36,7 +36,7 @@
     }
   }
 
-  // Compartir una terminal con el puente apagado abre esta pestaña con "Claude MCP" desplegada (ver toggleShare).
+  // Compartir una terminal con el puente apagado abre esta pestaña con "Puente MCP" desplegada (ver toggleShare).
   let claudeCat: HTMLDetailsElement
   // El botón de la VPN sin una configurada abre esta pestaña con "VPN" desplegada (ver toggleVpn).
   let vpnCat: HTMLDetailsElement
@@ -769,7 +769,7 @@
     </details>
 
     <details class="cat" bind:this={claudeCat} open={opened['claude']} on:toggle={(e) => toggle('claude', e)}>
-      <summary><Icon name="chevron" size={14} /><h3>Claude MCP</h3></summary>
+      <summary><Icon name="chevron" size={14} /><h3>{$t('settings.bridge')}</h3></summary>
       <div class="content"><ClaudeSettings /></div>
     </details>
 

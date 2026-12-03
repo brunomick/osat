@@ -5,11 +5,11 @@
   import { confirmDialog } from '../lib/dialog'
   import { bridge, loadBridge, toast } from '../lib/stores'
 
-  // Contenido de la sección "Claude MCP" de Configuración.
+  // Contenido de la sección "Puente MCP" de Configuración.
 
   let busy = false
   // Qué cliente MCP se está configurando: cambia lo que se muestra para agregarlo.
-  let client: 'claude' | 'opencode' = 'claude'
+  let client: 'claude' | 'opencode' | 'codex' = 'claude'
 
   async function run(job: () => Promise<unknown>) {
     busy = true
@@ -44,6 +44,11 @@
   function copyOpencode() {
     clipboardSet($bridge.opencodeConfig)
     toast(tr('bridge.ocCopied'), 'success')
+  }
+
+  function copyCodex() {
+    clipboardSet($bridge.codexConfig)
+    toast(tr('bridge.cxCopied'), 'success')
   }
 
   function copyPermissions() {
@@ -84,6 +89,10 @@
           <label class="mode" class:on={client === 'opencode'}>
             <input type="radio" name="client" checked={client === 'opencode'} on:change={() => (client = 'opencode')} />
             <span>{$t('bridge.clientOpencode')}</span>
+          </label>
+          <label class="mode" class:on={client === 'codex'}>
+            <input type="radio" name="client" checked={client === 'codex'} on:change={() => (client = 'codex')} />
+            <span>{$t('bridge.clientCodex')}</span>
           </label>
         </div>
       </div>
@@ -130,6 +139,19 @@
       <p class="muted small">
         {$t('bridge.ocPasteA')} <span class="mono">~/.config/opencode/opencode.json</span> {$t('bridge.ocPasteB')} <span class="mono">{$t('bridge.ocProjectFile')}</span> {$t('bridge.ocPasteC')}
         <b>{$t('bridge.ocPermBold')}</b>{$t('bridge.ocPermRest')}
+      </p>
+      {:else if client === 'codex'}
+      <div class="field">
+        <span class="lbl">{$t('bridge.cxAddIt')}</span>
+        <pre class="cmd mono">{$bridge.codexConfig}</pre>
+        <div class="row">
+          <button on:click={copyCodex}>{$t('bridge.copyCx')}</button>
+          <button class="ghost" disabled={busy} on:click={newToken}>{$t('bridge.changeToken')}</button>
+        </div>
+      </div>
+      <p class="muted small">
+        {$t('bridge.cxPasteA')} <span class="mono">{$t('bridge.cxFile')}</span> {$t('bridge.cxPasteB')}
+        <b>{$t('bridge.cxPermBold')}</b>{$t('bridge.cxPermRest')}
       </p>
       {:else}
       <div class="field">

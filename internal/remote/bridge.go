@@ -12,12 +12,12 @@ import (
 	"osat/internal/bridge"
 )
 
-// Puente con Claude Code (ver el paquete bridge): el Manager le deja ver y
+// Puente MCP (ver el paquete bridge): el Manager le deja ver y
 // manejar solo las terminales que el usuario compartió, una por una.
 
-var errNotShared = errors.New("esa terminal no existe o no está compartida con Claude Code")
+var errNotShared = errors.New("esa terminal no existe o no está compartida por el puente MCP")
 
-// SetShared comparte (o deja de compartir) una terminal con Claude Code.
+// SetShared comparte (o deja de compartir) una terminal por el puente MCP.
 func (m *Manager) SetShared(id string, on bool) error {
 	s, err := m.get(id)
 	if err != nil {

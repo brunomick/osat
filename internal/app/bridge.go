@@ -60,6 +60,9 @@ type BridgeStatus struct {
 	// OpencodeConfig es lo que hay que poner en opencode.json: el servidor y sus
 	// reglas de permisos según el modo (opencode, si no, corre todo sin preguntar).
 	OpencodeConfig string `json:"opencodeConfig"`
+	// CodexConfig es lo que hay que poner en ~/.codex/config.toml: el servidor y
+	// qué herramientas preguntan según el modo.
+	CodexConfig string `json:"codexConfig"`
 }
 
 // mcpName es el nombre con el que se agrega el puente a Claude Code; las reglas
@@ -117,6 +120,32 @@ func opencodeConfig(url, token string, auto bool) string {
 }`
 }
 
+// codexConfig arma el bloque para ~/.codex/config.toml. Codex no acepta un
+// token suelto para servidores HTTP (bearer_token es solo de stdio), así que va
+// como header fijo. Su tiempo por defecto por herramienta (60 s) no alcanza
+// para run_command, que espera hasta 120 s. La aprobación: el default del
+// servidor es "prompt" (pregunta siempre) y lo que solo lee va en "approve"; en
+// modo auto, todo en "approve".
+func codexConfig(url, token string, auto bool) string {
+	q := func(v string) string { b, _ := json.Marshal(v); return string(b) }
+	mode := `"prompt"`
+	if auto {
+		mode = `"approve"`
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "[mcp_servers.%s]\n", mcpName)
+	fmt.Fprintf(&b, "url = %s\n", q(url))
+	fmt.Fprintf(&b, "http_headers = { \"Authorization\" = %s }\n", q("Bearer "+token))
+	b.WriteString("tool_timeout_sec = 150\n")
+	fmt.Fprintf(&b, "default_tools_approval_mode = %s\n", mode)
+	if !auto {
+		for _, t := range bridge.ReadOnlyTools {
+			fmt.Fprintf(&b, "\n[mcp_servers.%s.tools.%s]\napproval_mode = \"approve\"\n", mcpName, t)
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
 type bridgeState struct {
 	mu   sync.Mutex
 	path string
@@ -129,19 +158,19 @@ func (a *App) initBridge(dir string) {
 	data, err := os.ReadFile(b.path)
 	if err == nil {
 		if err := json.Unmarshal(data, &b.set); err != nil {
-			slog.Warn("puente con Claude: bridge.json no se pudo interpretar", "err", err)
+			slog.Warn("puente MCP: bridge.json no se pudo interpretar", "err", err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		slog.Warn("puente con Claude: no se pudo leer bridge.json", "err", err)
+		slog.Warn("puente MCP: no se pudo leer bridge.json", "err", err)
 	}
 	a.bridge = b
 	b.srv.SetAuto(b.set.auto())
 	if b.set.Enabled {
 		if err := b.start(bridgeStartWait); err != nil {
-			slog.Warn("puente con Claude: no se pudo encender", "err", err)
+			slog.Warn("puente MCP: no se pudo encender", "err", err)
 			b.set.Enabled = false // puerto ocupado o similar: queda apagado hasta que el usuario lo encienda
 		} else if err := b.save(); err != nil { // el token y el puerto tienen que ser los mismos la próxima vez
-			slog.Warn("puente con Claude: no se pudo guardar bridge.json", "err", err)
+			slog.Warn("puente MCP: no se pudo guardar bridge.json", "err", err)
 		}
 	}
 }
@@ -199,7 +228,7 @@ func (b *bridgeState) start(wait time.Duration) error {
 		return fmt.Errorf("no se pudo abrir un puerto local para el puente: %w", err)
 	}
 	_, port := b.srv.Running()
-	slog.Info("puente con Claude: encendido", "port", port, "preferred_port", preferred)
+	slog.Info("puente MCP: encendido", "port", port, "preferred_port", preferred)
 	return nil
 }
 
@@ -223,6 +252,7 @@ func (b *bridgeState) status() BridgeStatus {
 		Command:        fmt.Sprintf(`claude mcp add --transport http %s %s --header "Authorization: Bearer %s"`, mcpName, url, b.set.Token),
 		Permissions:    permissionRules(b.set.auto()),
 		OpencodeConfig: opencodeConfig(url, b.set.Token, b.set.auto()),
+		CodexConfig:    codexConfig(url, b.set.Token, b.set.auto()),
 	}
 }
 
@@ -241,12 +271,12 @@ func (a *App) BridgeSetEnabled(on bool) (BridgeStatus, error) {
 	defer b.mu.Unlock()
 	if on {
 		if err := b.start(0); err != nil {
-			slog.Warn("puente con Claude: no se pudo encender", "err", err)
+			slog.Warn("puente MCP: no se pudo encender", "err", err)
 			return b.status(), err
 		}
 	} else {
 		b.srv.Stop()
-		slog.Info("puente con Claude: apagado")
+		slog.Info("puente MCP: apagado")
 		a.mgr.UnshareAll()
 		if a.ctx != nil {
 			nativeEventsEmit(a.ctx, "bridge:unshared")
@@ -286,11 +316,11 @@ func (a *App) BridgeNewToken() (BridgeStatus, error) {
 	return b.status(), b.save()
 }
 
-// TermShare comparte una terminal con Claude Code, o deja de compartirla.
+// TermShare comparte una terminal por el puente MCP, o deja de compartirla.
 func (a *App) TermShare(id string, on bool) error {
 	if on {
 		if enabled, _ := a.bridge.srv.Running(); !enabled {
-			return errors.New("encendé primero el puente con Claude Code")
+			return errors.New("encendé primero el puente MCP")
 		}
 	}
 	return a.mgr.SetShared(id, on)

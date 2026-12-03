@@ -156,6 +156,40 @@ func TestBridgeOpencodeConfig(t *testing.T) {
 	}
 }
 
+// La config de Codex trae el servidor con su token, un tiempo por herramienta
+// que alcance para run_command (hasta 120 s) y la aprobación según el modo:
+// todo pregunta salvo lo que solo lee.
+func TestBridgeCodexConfig(t *testing.T) {
+	a := newBridgeApp(t, t.TempDir())
+	st, err := a.BridgeSetEnabled(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := st.CodexConfig
+	for _, want := range []string{
+		"[mcp_servers.osat]\n",
+		`url = "` + st.URL + `"`,
+		`http_headers = { "Authorization" = "Bearer ` + st.Token + `" }`,
+		"tool_timeout_sec = 150",
+		`default_tools_approval_mode = "prompt"`,
+		"[mcp_servers.osat.tools.list_terminals]\napproval_mode = \"approve\"",
+		"[mcp_servers.osat.tools.read_terminal]\napproval_mode = \"approve\"",
+		"[mcp_servers.osat.tools.run_readonly_command]\napproval_mode = \"approve\"",
+	} {
+		if !strings.Contains(c, want) {
+			t.Errorf("falta %q en:\n%s", want, c)
+		}
+	}
+	if strings.Contains(c, "run_command]") {
+		t.Errorf("run_command tiene que quedar en el default (prompt):\n%s", c)
+	}
+
+	st, _ = a.BridgeSetMode("auto")
+	if !strings.Contains(st.CodexConfig, `default_tools_approval_mode = "approve"`) || strings.Contains(st.CodexConfig, "prompt") {
+		t.Fatalf("en modo auto no se pregunta nada:\n%s", st.CodexConfig)
+	}
+}
+
 // El modo se guarda, cambia las reglas de permisos y arranca en "ask".
 func TestBridgeModeIsSavedAndChangesTheRules(t *testing.T) {
 	dir := t.TempDir()

@@ -89,7 +89,7 @@ export interface DefaultCredsInput extends DefaultCreds {
   keepGatewaySecret: boolean
 }
 
-/** Estado del puente con Claude Code (servidor MCP local). */
+/** Estado del puente MCP (servidor MCP local para clientes de IA). */
 export interface BridgeStatus {
   enabled: boolean
   port: number
@@ -105,6 +105,8 @@ export interface BridgeStatus {
   permissions: string
   /** Bloque para opencode.json: el servidor y sus reglas de permisos, según el modo. */
   opencodeConfig: string
+  /** Bloque para ~/.codex/config.toml: el servidor y qué herramientas preguntan, según el modo. */
+  codexConfig: string
 }
 
 export type BridgeMode = 'ask' | 'auto'

@@ -3,7 +3,6 @@
   import { tabTitle } from '../lib/tabtitle'
   import { get } from 'svelte/store'
   import Icon from '../lib/Icon.svelte'
-  import claudeIcon from '../assets/claude-code-color.svg'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import {
     tabs,
@@ -321,7 +320,7 @@ import { contextMenuAt, isMenuKey } from '../lib/treenav'
           on:mousedown|stopPropagation
           on:click|stopPropagation={() => toggleShare(t)}
         >
-          <img src={claudeIcon} alt="" width="16" height="16" />
+          <Icon name="bot" size={16} />
         </button>
       {/if}
       <button
@@ -485,15 +484,15 @@ import { contextMenuAt, isMenuKey } from '../lib/treenav'
   .pin.pinned {
     color: var(--text);
   }
-  /* El logo de Claude Code: en gris mientras no se comparte, en color (y con fondo) cuando sí. */
-  .share img {
+  /* Compartir con la IA: apagado mientras no se comparte, resaltado (y con fondo) cuando sí. */
+  .share :global(svg) {
     display: block;
-    filter: grayscale(1) opacity(0.55);
-    transition: filter 0.12s;
+    color: var(--text-3);
+    transition: color 0.12s;
   }
-  .share:hover:not(:disabled) img,
-  .share.shared img {
-    filter: none;
+  .share:hover:not(:disabled) :global(svg),
+  .share.shared :global(svg) {
+    color: var(--text);
   }
   .share.shared {
     background: var(--bg-4);

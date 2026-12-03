@@ -476,7 +476,7 @@ export const broadcastDialogOpen = writable(false)
 // Puente (servidor MCP local) para que Claude Code lea y escriba en las
 // terminales que se compartan, una por una.
 
-export const bridge = writable<BridgeStatus>({ enabled: false, port: 0, preferredPort: 0, token: '', mode: 'ask', url: '', command: '', permissions: '', opencodeConfig: '' })
+export const bridge = writable<BridgeStatus>({ enabled: false, port: 0, preferredPort: 0, token: '', mode: 'ask', url: '', command: '', permissions: '', opencodeConfig: '', codexConfig: '' })
 
 /** Sección de Configuración a desplegar y mostrar al abrirla (la consume SettingsView). */
 export const settingsSection = writable<'claude' | 'vpn' | null>(null)
@@ -490,7 +490,7 @@ export async function toggleShare(tab: Tab) {
   if (!tab.sessionId) return
   const on = !tab.shared
   if (on && !get(bridge).enabled) {
-    settingsSection.set('claude') // primero hay que encender el puente (Configuración → Claude MCP)
+    settingsSection.set('claude') // primero hay que encender el puente (Configuración → Puente MCP)
     openAppTab('settings')
     return
   }

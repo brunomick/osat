@@ -12,7 +12,7 @@ const LETTERS = /\p{L}/u
 const ATTRS = new Set(['title', 'placeholder', 'aria-label', 'label', 'alt'])
 // Excepciones (nombres propios, siglas, datos técnicos y nombres de teclas): lo que no se traduce.
 const EXCEPTIONS = new Set([
-  'osat', 'RDP', 'VNC', 'SSH / SFTP', 'Claude MCP', 'Kubernetes', 'Namespace', 'localhost', 'default',
+  'osat', 'RDP', 'VNC', 'SSH / SFTP', 'Kubernetes', 'Namespace', 'localhost', 'default',
   'Redis', 'RabbitMQ', 'RabbitMQ (web)', 'PostgreSQL', 'MySQL', 'MongoDB', 'Elasticsearch', 'Web',
   'Running', 'ClusterIP', 'NodePort', 'LoadBalancer', 'PuTTY', 'WinSCP', 'OpenSSH', 'MongoDB Compass', 'Rosé Pine', 'Rosé Pine Dawn',
   'Español', 'English', 'ab', 'Insert', 'Snippets…', 'Broadcast…', 'root', 'Aa', 'v', '-D', '-R',
