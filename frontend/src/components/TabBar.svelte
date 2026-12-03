@@ -489,7 +489,8 @@ import { contextMenuAt, isMenuKey } from '../lib/treenav'
   .pin.pinned {
     color: var(--text);
   }
-  /* Compartir con la IA: apagado mientras no se comparte, en el color del tema cuando sí. */
+  /* Compartir con la IA: apagado mientras no se comparte; compartida, en el color "encendido" del
+     tema (--signal, como el indicador de la pestaña enfocada) y con trazo más grueso. */
   .share :global(svg) {
     display: block;
     color: var(--text-3);
@@ -499,6 +500,7 @@ import { contextMenuAt, isMenuKey } from '../lib/treenav'
     color: var(--text);
   }
   .share.shared :global(svg) {
-    color: var(--accent);
+    color: var(--signal);
+    stroke-width: 2.75;
   }
 </style>
