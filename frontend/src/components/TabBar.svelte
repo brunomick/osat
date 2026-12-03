@@ -484,17 +484,16 @@ import { contextMenuAt, isMenuKey } from '../lib/treenav'
   .pin.pinned {
     color: var(--text);
   }
-  /* Compartir con la IA: apagado mientras no se comparte, resaltado (y con fondo) cuando sí. */
+  /* Compartir con la IA: apagado mientras no se comparte, en el color del tema cuando sí. */
   .share :global(svg) {
     display: block;
     color: var(--text-3);
     transition: color 0.12s;
   }
-  .share:hover:not(:disabled) :global(svg),
-  .share.shared :global(svg) {
+  .share:hover:not(:disabled) :global(svg) {
     color: var(--text);
   }
-  .share.shared {
-    background: var(--bg-4);
+  .share.shared :global(svg) {
+    color: var(--accent);
   }
 </style>
