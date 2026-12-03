@@ -103,6 +103,8 @@ export interface BridgeStatus {
   command: string
   /** Reglas de permisos (JSON) para settings.json de Claude Code, según el modo. */
   permissions: string
+  /** Bloque para opencode.json: el servidor y sus reglas de permisos, según el modo. */
+  opencodeConfig: string
 }
 
 export type BridgeMode = 'ask' | 'auto'

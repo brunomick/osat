@@ -476,7 +476,7 @@ export const broadcastDialogOpen = writable(false)
 // Puente (servidor MCP local) para que Claude Code lea y escriba en las
 // terminales que se compartan, una por una.
 
-export const bridge = writable<BridgeStatus>({ enabled: false, port: 0, preferredPort: 0, token: '', mode: 'ask', url: '', command: '', permissions: '' })
+export const bridge = writable<BridgeStatus>({ enabled: false, port: 0, preferredPort: 0, token: '', mode: 'ask', url: '', command: '', permissions: '', opencodeConfig: '' })
 
 /** Sección de Configuración a desplegar y mostrar al abrirla (la consume SettingsView). */
 export const settingsSection = writable<'claude' | 'vpn' | null>(null)

@@ -1249,7 +1249,20 @@
     "pasteD": ": changing the mode here doesn't change what Claude Code already has in its settings.json, so after changing it you have to paste these rules.",
     "askNote": "Osat only accepts as \"read-only\" commands it can verify (ls, cat, grep, ps, df, docker ps, git --no-pager log...) and rejects anything that chains commands, redirects, uses sudo or touches keys and passwords. Everything else goes through run_command: Claude Code asks you for permission and requires it to explain what the command does and why.",
     "autoNote": "In this mode it is also not required to explain each command.",
-    "offNote": "It only listens on this PC and requires a token. Turning it off stops sharing everything."
+    "offNote": "It only listens on this PC and requires a token. Turning it off stops sharing everything.",
+    "clientLabel": "Client:",
+    "clientGroup": "MCP client",
+    "ocAddIt": "Add it to opencode with this block (the server, with its token, and the permission rules for the chosen mode):",
+    "copyOc": "Copy config",
+    "ocCopied": "Config copied",
+    "ocPasteA": "Paste it into",
+    "ocPasteB": "(or into a project's",
+    "ocPasteC": "); if you already have \"mcp\" or \"permission\" sections, add these entries to yours.",
+    "ocPermBold": "Don't skip \"permission\"",
+    "ocPermRest": ": without those rules opencode runs every tool without asking. opencode is the one asking, not osat: if you change the mode or the token, copy the block again.",
+    "clientClaude": "Claude Code",
+    "clientOpencode": "opencode",
+    "ocProjectFile": "opencode.json"
   },
   "lock": {
     "title": "osat is locked",

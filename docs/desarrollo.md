@@ -99,6 +99,8 @@ osat incluye un servidor MCP (HTTP, solo `127.0.0.1`, con token) para que Claude
 2. En cada terminal que quieras mostrarle, tocá el botón de Claude de su pestaña. Mientras está compartida queda marcado; las demás no se ven. Al apagar el puente o cerrar la sesión se deja de compartir.
 3. Pegá en `~/.claude/settings.json` las reglas de permisos que muestra el panel.
 
+**opencode**: en el panel elegí *opencode* como cliente. Muestra un bloque para `~/.config/opencode/opencode.json` (o el `opencode.json` de un proyecto) con el servidor (`type: "remote"`, `oauth: false` y el token en `headers`) y sus reglas en `permission`. Las herramientas se llaman `osat_<herramienta>`: `osat_*` queda en `ask` y las de solo lectura después, en `allow`, porque en opencode gana la última regla que coincide. Sin esas reglas opencode corre todo sin preguntar. Si cambiás el modo o el token, hay que volver a copiar el bloque.
+
 Herramientas:
 
 | Herramienta | Qué hace | Permiso |

@@ -119,6 +119,43 @@ func TestBridgeWaitsForThePreferredPortToFree(t *testing.T) {
 	}
 }
 
+// La config de opencode trae el servidor con su token y las reglas del modo,
+// con el comodín primero: en opencode gana la última regla que coincide.
+func TestBridgeOpencodeConfig(t *testing.T) {
+	a := newBridgeApp(t, t.TempDir())
+	st, err := a.BridgeSetEnabled(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		MCP map[string]struct {
+			Type    string            `json:"type"`
+			URL     string            `json:"url"`
+			OAuth   *bool             `json:"oauth"`
+			Headers map[string]string `json:"headers"`
+		} `json:"mcp"`
+		Permission json.RawMessage `json:"permission"`
+	}
+	if err := json.Unmarshal([]byte(st.OpencodeConfig), &cfg); err != nil {
+		t.Fatalf("no es JSON: %v\n%s", err, st.OpencodeConfig)
+	}
+	srv := cfg.MCP["osat"]
+	if srv.Type != "remote" || srv.URL != st.URL || srv.OAuth == nil || *srv.OAuth || srv.Headers["Authorization"] != "Bearer "+st.Token {
+		t.Fatalf("servidor mal armado: %s", st.OpencodeConfig)
+	}
+	perm := string(cfg.Permission)
+	star := strings.Index(perm, `"osat_*": "ask"`)
+	if star < 0 || star > strings.Index(perm, `"osat_list_terminals": "allow"`) ||
+		strings.Contains(perm, `"osat_run_command"`) {
+		t.Fatalf("en modo ask: todo pregunta salvo lo que lee, comodín primero: %s", perm)
+	}
+
+	st, _ = a.BridgeSetMode("auto")
+	if !strings.Contains(st.OpencodeConfig, `"osat_*": "allow"`) || strings.Contains(st.OpencodeConfig, `"ask"`) {
+		t.Fatalf("en modo auto todo se permite: %s", st.OpencodeConfig)
+	}
+}
+
 // El modo se guarda, cambia las reglas de permisos y arranca en "ask".
 func TestBridgeModeIsSavedAndChangesTheRules(t *testing.T) {
 	dir := t.TempDir()

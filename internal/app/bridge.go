@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -56,6 +57,9 @@ type BridgeStatus struct {
 	// Permissions son las reglas de permisos para Claude Code: lo que solo lee se
 	// permite de una vez y lo que cambia cosas queda en "ask" (con su explicación).
 	Permissions string `json:"permissions"`
+	// OpencodeConfig es lo que hay que poner en opencode.json: el servidor y sus
+	// reglas de permisos según el modo (opencode, si no, corre todo sin preguntar).
+	OpencodeConfig string `json:"opencodeConfig"`
 }
 
 // mcpName es el nombre con el que se agrega el puente a Claude Code; las reglas
@@ -79,6 +83,38 @@ func permissionRules(auto bool) string {
 	}
 	b, _ := json.MarshalIndent(map[string]any{"permissions": perms}, "", "  ")
 	return string(b)
+}
+
+// opencodeConfig arma el bloque para opencode.json. En opencode las
+// herramientas MCP se llaman <servidor>_<herramienta> y, si ninguna regla las
+// nombra, corren sin preguntar. Gana la última regla que coincide, así que el
+// comodín va primero y las excepciones después (por eso se arma a mano: un
+// map de Go se ordenaría solo).
+func opencodeConfig(url, token string, auto bool) string {
+	q := func(v string) string { b, _ := json.Marshal(v); return string(b) }
+	rules := []string{q(mcpName+"_*") + `: "allow"`}
+	if !auto {
+		rules = []string{q(mcpName+"_*") + `: "ask"`}
+		for _, t := range bridge.ReadOnlyTools {
+			rules = append(rules, q(mcpName+"_"+t)+`: "allow"`)
+		}
+	}
+	return `{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    ` + q(mcpName) + `: {
+      "type": "remote",
+      "url": ` + q(url) + `,
+      "oauth": false,
+      "headers": {
+        "Authorization": ` + q("Bearer "+token) + `
+      }
+    }
+  },
+  "permission": {
+    ` + strings.Join(rules, ",\n    ") + `
+  }
+}`
 }
 
 type bridgeState struct {
@@ -178,14 +214,15 @@ func (b *bridgeState) status() BridgeStatus {
 	}
 	url := fmt.Sprintf("http://127.0.0.1:%d/mcp", port)
 	return BridgeStatus{
-		Enabled:       true,
-		Port:          port,
-		PreferredPort: b.set.Port,
-		Token:         b.set.Token,
-		Mode:          mode,
-		URL:           url,
-		Command:       fmt.Sprintf(`claude mcp add --transport http %s %s --header "Authorization: Bearer %s"`, mcpName, url, b.set.Token),
-		Permissions:   permissionRules(b.set.auto()),
+		Enabled:        true,
+		Port:           port,
+		PreferredPort:  b.set.Port,
+		Token:          b.set.Token,
+		Mode:           mode,
+		URL:            url,
+		Command:        fmt.Sprintf(`claude mcp add --transport http %s %s --header "Authorization: Bearer %s"`, mcpName, url, b.set.Token),
+		Permissions:    permissionRules(b.set.auto()),
+		OpencodeConfig: opencodeConfig(url, b.set.Token, b.set.auto()),
 	}
 }
 

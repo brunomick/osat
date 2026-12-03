@@ -8,6 +8,8 @@
   // Contenido de la sección "Claude MCP" de Configuración.
 
   let busy = false
+  // Qué cliente MCP se está configurando: cambia lo que se muestra para agregarlo.
+  let client: 'claude' | 'opencode' = 'claude'
 
   async function run(job: () => Promise<unknown>) {
     busy = true
@@ -39,6 +41,11 @@
     toast(tr('bridge.cmdCopied'), 'success')
   }
 
+  function copyOpencode() {
+    clipboardSet($bridge.opencodeConfig)
+    toast(tr('bridge.ocCopied'), 'success')
+  }
+
   function copyPermissions() {
     clipboardSet($bridge.permissions)
     toast(tr('bridge.permCopied'), 'success')
@@ -67,14 +74,29 @@
           {$t('bridge.portBusy', { preferred: $bridge.preferredPort, port: $bridge.port })}
         </p>
       {/if}
-      <div class="field">
-        <span class="lbl">{$t('bridge.addIt')}</span>
-        <pre class="cmd mono">{$bridge.command}</pre>
+      <div class="field" role="radiogroup" aria-label={$t('bridge.clientGroup')}>
+        <span class="lbl">{$t('bridge.clientLabel')}</span>
         <div class="row">
-          <button on:click={copy}>{$t('bridge.copyCmd')}</button>
-          <button class="ghost" disabled={busy} on:click={newToken}>{$t('bridge.changeToken')}</button>
+          <label class="mode" class:on={client === 'claude'}>
+            <input type="radio" name="client" checked={client === 'claude'} on:change={() => (client = 'claude')} />
+            <span>{$t('bridge.clientClaude')}</span>
+          </label>
+          <label class="mode" class:on={client === 'opencode'}>
+            <input type="radio" name="client" checked={client === 'opencode'} on:change={() => (client = 'opencode')} />
+            <span>{$t('bridge.clientOpencode')}</span>
+          </label>
         </div>
       </div>
+      {#if client === 'claude'}
+        <div class="field">
+          <span class="lbl">{$t('bridge.addIt')}</span>
+          <pre class="cmd mono">{$bridge.command}</pre>
+          <div class="row">
+            <button on:click={copy}>{$t('bridge.copyCmd')}</button>
+            <button class="ghost" disabled={busy} on:click={newToken}>{$t('bridge.changeToken')}</button>
+          </div>
+        </div>
+      {/if}
       <p class="muted small">
         {$t('bridge.afterwards')}
       </p>
@@ -96,6 +118,20 @@
         </p>
       {/if}
 
+      {#if client === 'opencode'}
+      <div class="field">
+        <span class="lbl">{$t('bridge.ocAddIt')}</span>
+        <pre class="cmd mono">{$bridge.opencodeConfig}</pre>
+        <div class="row">
+          <button on:click={copyOpencode}>{$t('bridge.copyOc')}</button>
+          <button class="ghost" disabled={busy} on:click={newToken}>{$t('bridge.changeToken')}</button>
+        </div>
+      </div>
+      <p class="muted small">
+        {$t('bridge.ocPasteA')} <span class="mono">~/.config/opencode/opencode.json</span> {$t('bridge.ocPasteB')} <span class="mono">{$t('bridge.ocProjectFile')}</span> {$t('bridge.ocPasteC')}
+        <b>{$t('bridge.ocPermBold')}</b>{$t('bridge.ocPermRest')}
+      </p>
+      {:else}
       <div class="field">
         <span class="lbl">
           {#if $bridge.mode === 'auto'}{$t('bridge.permsAuto')}
@@ -113,6 +149,7 @@
           {$t('bridge.autoNote')}
         {/if}
       </p>
+      {/if}
     {:else}
       <p class="muted small">{$t('bridge.offNote')}</p>
     {/if}
