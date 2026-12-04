@@ -6,6 +6,18 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [1.4.2] - 2026-12-03
+
+Trae todo lo de las betas 1.4.0-beta.1 y 1.4.1-beta.1 (credenciales propias y gateway por defecto para RDP, instalar en Windows con un comando, pantalla completa con `F11`, ícono de la página en las pestañas de sitios, "Reemplazar clave y conectar" con el `known_hosts` de OpenSSH, destinos locales directos con la VPN) y además:
+
+### Agregado
+
+- **El puente MCP funciona con opencode y Codex**, además de Claude Code: en *Configuración → Puente MCP* elegís el cliente y osat te muestra cómo agregarlo, con su token y las reglas de permisos del modo elegido (lo que solo lee corre sin preguntar y lo demás pide aprobación en el cliente): el comando de Claude Code, el bloque para `opencode.json` o el de `~/.codex/config.toml`.
+
+### Cambiado
+
+- **El puente ya no nombra a Claude**: la sección se llama *Puente MCP* y los textos hablan de la IA o de tu cliente de IA. El botón de compartir de las pestañas pasa a ser una terminal con una chispa, al lado de la "x"; con la terminal compartida, se llena con el color del tema.
+
 ## [1.4.1-beta.1] - 2026-12-02
 
 Versión beta: trae cambios que todavía se están probando.
