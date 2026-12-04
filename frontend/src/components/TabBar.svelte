@@ -489,8 +489,8 @@ import { contextMenuAt, isMenuKey } from '../lib/treenav'
   .pin.pinned {
     color: var(--text);
   }
-  /* Compartir con la IA: apagado mientras no se comparte; compartida, en el color "encendido" del
-     tema (--signal, como el indicador de la pestaña enfocada) y con trazo más grueso. */
+  /* Compartir con la IA: apagado mientras no se comparte; compartida, un botón lleno en el color
+     "encendido" del tema (--signal, como el indicador de la pestaña enfocada) con el ícono oscuro. */
   .share :global(svg) {
     display: block;
     color: var(--text-3);
@@ -499,8 +499,15 @@ import { contextMenuAt, isMenuKey } from '../lib/treenav'
   .share:hover:not(:disabled) :global(svg) {
     color: var(--text);
   }
-  .share.shared :global(svg) {
-    color: var(--signal);
-    stroke-width: 3.5;
+  .tab button.share.shared,
+  .tab button.share.shared:hover:not(:disabled) {
+    padding: 2px 3px;
+    background: var(--signal);
+    border-radius: 3px;
+  }
+  .share.shared :global(svg),
+  .share.shared:hover:not(:disabled) :global(svg) {
+    color: var(--bg);
+    stroke-width: 2.5;
   }
 </style>
