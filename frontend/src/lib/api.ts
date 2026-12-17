@@ -847,6 +847,8 @@ export const api = {
   openVpnSave: (conf: string, files: Record<string, string>, username: string, password: string): Promise<VpnInfo> =>
     app().OpenVpnSave(conf, files, username, password),
   openVpnDelete: (): Promise<VpnInfo> => app().OpenVpnDelete(),
+  /** Selector de archivos del sistema para importar una VPN: nombre → contenido (vacío si se cancela). */
+  vpnPickFiles: (kind: VpnKind): Promise<Record<string, string>> => app().VpnPickFiles(kind),
   /** Activa una VPN (la otra se apaga) o, con '', la desactiva. Si el túnel no levanta da error pero la VPN queda activada (nada sale por fuera). */
   vpnSetActive: (kind: VpnKind | ''): Promise<VpnInfo> => app().VpnSetActive(kind),
 

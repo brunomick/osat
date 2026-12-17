@@ -2,7 +2,11 @@ package app
 
 import (
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"osat/internal/i18n"
 	"osat/internal/store"
@@ -240,4 +244,58 @@ func (a *App) VpnSetActive(kind string) (VpnInfo, error) {
 		err = start()
 	}
 	return a.vpnInfo(), err
+}
+
+// vpnFileMax es el tamaño máximo de un archivo de VPN (configuración, certificado o clave).
+const vpnFileMax = 1 << 20
+
+// VpnPickFiles abre el selector de archivos del sistema para importar la configuración de la VPN kind
+// (WireGuard: un .conf; OpenVPN: el .ovpn y los archivos que nombra) y devuelve los elegidos, nombre →
+// contenido (vacío si se cancela). Es el selector de Go, como en el resto de osat: con el del navegador
+// (<input type="file">), al volver a la ventana WebView2 fallaba al recuperar el foco y osat se cerraba.
+func (a *App) VpnPickFiles(kind string) (map[string]string, error) {
+	opts := runtime.OpenDialogOptions{Title: i18n.T("vpn.pickFiles")}
+	all := runtime.FileFilter{DisplayName: i18n.T("native.allFiles"), Pattern: "*.*"}
+	var paths []string
+	switch kind {
+	case vpn.KindWireGuard:
+		opts.Filters = []runtime.FileFilter{{DisplayName: i18n.T("vpn.filterWireGuard"), Pattern: "*.conf"}, all}
+		p, err := nativeOpenFileDialog(a.ctx, opts)
+		if err != nil {
+			return nil, err
+		}
+		if p != "" {
+			paths = []string{p}
+		}
+	case vpn.KindOpenVPN:
+		opts.Filters = []runtime.FileFilter{{DisplayName: i18n.T("vpn.filterOpenVPN"), Pattern: "*.ovpn;*.conf;*.crt;*.pem;*.key;*.txt"}, all}
+		p, err := nativeOpenMultipleFilesDialog(a.ctx, opts)
+		if err != nil {
+			return nil, err
+		}
+		paths = p
+	default:
+		return nil, i18n.Err("vpn.unknownKind", kind)
+	}
+	return readVpnFiles(paths)
+}
+
+// readVpnFiles lee los archivos elegidos (nombre sin la carpeta → contenido).
+func readVpnFiles(paths []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, p := range paths {
+		fi, err := os.Stat(p)
+		if err != nil {
+			return nil, err
+		}
+		if fi.Size() > vpnFileMax {
+			return nil, i18n.Err("vpn.fileTooBig", filepath.Base(p))
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil, err
+		}
+		out[filepath.Base(p)] = string(b)
+	}
+	return out, nil
 }

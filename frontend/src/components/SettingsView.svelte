@@ -14,7 +14,7 @@
   import { version } from '../../package.json'
   import { isAndroid, platform } from '../lib/platform'
   import { checkForUpdates } from '../lib/updates'
-  import { deleteOpenVpn, deleteVpn, saveOpenVpn, saveVpn, setVpnActive, vpn } from '../lib/vpn'
+  import { deleteOpenVpn, deleteVpn, pickVpnFiles, saveOpenVpn, saveVpn, setVpnActive, vpn } from '../lib/vpn'
   import { get } from 'svelte/store'
   import type { VpnKind } from '../lib/api'
 
@@ -79,12 +79,12 @@
     }
     savingVpn = false
   }
-  async function importVpnFile(e: Event) {
-    const input = e.currentTarget as HTMLInputElement
-    const file = input.files?.[0]
-    input.value = ''
-    if (!file) return
-    vpnConf = await file.text()
+  // Los archivos se eligen con el selector del sistema (pickVpnFiles), no con un <input type="file">: con ese, al
+  // volver a la ventana WebView2 fallaba al recuperar el foco y osat se cerraba.
+  async function importVpnFile() {
+    const content = Object.values(await pickVpnFiles('wireguard'))[0]
+    if (content === undefined) return
+    vpnConf = content
     await saveVpnConf()
   }
   async function removeVpn() {
@@ -105,19 +105,19 @@
   }
   // Se eligen el .ovpn y los archivos que nombra (certificados, claves, el de usuario y contraseña). Sin .ovpn, los
   // archivos van con el texto que ya está en el cuadro (por si faltaba alguno).
-  async function importOvpnFiles(e: Event) {
-    const input = e.currentTarget as HTMLInputElement
-    const list = [...(input.files ?? [])]
-    input.value = ''
-    if (!list.length) return
-    const confs = list.filter((f) => /\.(ovpn|conf)$/i.test(f.name))
+  async function importOvpnFiles() {
+    const files = await pickVpnFiles('openvpn')
+    const names = Object.keys(files)
+    if (!names.length) return
+    const confs = names.filter((n) => /\.(ovpn|conf)$/i.test(n))
     if (confs.length > 1 || (!confs.length && !ovpnConf.trim())) {
       toast(tr(confs.length > 1 ? 'settings.ovpnImportOne' : 'settings.ovpnImportNone'), 'error')
       return
     }
-    const files: Record<string, string> = {}
-    for (const f of list) if (f !== confs[0]) files[f.name] = await f.text()
-    if (confs.length) ovpnConf = await confs[0].text()
+    if (confs.length) {
+      ovpnConf = files[confs[0]]
+      delete files[confs[0]]
+    }
     await saveOvpnConf(files)
   }
   async function removeOvpn() {
@@ -762,10 +762,7 @@
           />
           <div class="pick">
             <button class="primary" disabled={savingVpn || !vpnConf.trim()} on:click={saveVpnConf}>{$t('settings.vpnSave')}</button>
-            <label class="button">
-              {$t('settings.vpnImport')}
-              <input type="file" accept=".conf,text/plain" hidden on:change={importVpnFile} />
-            </label>
+            <button on:click={importVpnFile}>{$t('settings.vpnImport')}</button>
             <button class="danger" disabled={!$vpn?.wireguard.configured} on:click={removeVpn}>{$t('settings.vpnDelete')}</button>
           </div>
           <p class="muted small">{$t('settings.vpnWgHelp')}</p>
@@ -798,10 +795,7 @@
           {/if}
           <div class="pick">
             <button class="primary" disabled={savingOvpn || !ovpnConf.trim()} on:click={() => saveOvpnConf()}>{$t('settings.vpnSave')}</button>
-            <label class="button">
-              {$t('settings.ovpnImport')}
-              <input type="file" accept=".ovpn,.conf,.crt,.pem,.key,.txt,text/plain" multiple hidden on:change={importOvpnFiles} />
-            </label>
+            <button on:click={importOvpnFiles}>{$t('settings.ovpnImport')}</button>
             <button class="danger" disabled={!$vpn?.openvpn.configured} on:click={removeOvpn}>{$t('settings.ovpnDelete')}</button>
           </div>
           <p class="muted small">{$t('settings.ovpnHelp')}</p>
@@ -1008,19 +1002,6 @@
   .vpnstate.noResponse,
   .vpnstate.error {
     color: var(--danger);
-  }
-  /* "Importar .conf": un label que abre el selector de archivos, con el aspecto de un botón. */
-  label.button {
-    display: inline-flex;
-    align-items: center;
-    padding: 5px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg-3);
-    cursor: pointer;
-  }
-  label.button:hover {
-    background: var(--bg-4);
   }
   footer {
     display: flex;

@@ -10,6 +10,8 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"math/big"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -127,5 +129,30 @@ func TestOpenVPNSettingsFlow(t *testing.T) {
 	}
 	if info, err = a.VpnSetActive(""); err != nil || info.Active != "" || info.Status.State != vpn.StateOff || a.store.VPN().Enabled {
 		t.Errorf("apagada: %+v, %v", info, err)
+	}
+}
+
+// Los archivos elegidos en el selector se devuelven por nombre (sin la carpeta); uno enorme no se lee.
+func TestReadVpnFiles(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, size int) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(strings.Repeat("a", size)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	got, err := readVpnFiles([]string{write("perfil.ovpn", 10), write("ca.crt", 3)})
+	if err != nil || len(got) != 2 || got["perfil.ovpn"] != strings.Repeat("a", 10) || got["ca.crt"] != "aaa" {
+		t.Errorf("readVpnFiles = %v, %v", got, err)
+	}
+	if got, err := readVpnFiles(nil); err != nil || len(got) != 0 {
+		t.Errorf("sin archivos (cancelado) = %v, %v", got, err)
+	}
+	if _, err := readVpnFiles([]string{write("enorme.ovpn", vpnFileMax+1)}); err == nil {
+		t.Error("un archivo enorme no dio error")
+	}
+	if _, err := (&App{}).VpnPickFiles("ipsec"); err == nil {
+		t.Error("un tipo desconocido no dio error")
 	}
 }

@@ -101,6 +101,16 @@ export async function deleteOpenVpn() {
   }
 }
 
+/** Abre el selector de archivos del sistema para importar una VPN: nombre → contenido (vacío si se cancela o falla). */
+export async function pickVpnFiles(kind: VpnKind): Promise<Record<string, string>> {
+  try {
+    return (await api.vpnPickFiles(kind)) ?? {}
+  } catch (e) {
+    toast(errorText(e), 'error')
+    return {}
+  }
+}
+
 export function openVpnSettings() {
   settingsSection.set('vpn')
   openAppTab('settings')
