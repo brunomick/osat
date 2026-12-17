@@ -602,8 +602,8 @@ func makeRawCertsForTesting() ([][]byte, *x509.Certificate, []byte, []byte, erro
 		DNSNames:  []string{"random.gateway", "randomgw"},
 	}
 
-	// tiny cert size to make tests go brrr
-	certPrivKey, err := rsa.GenerateKey(rand.Reader, 512)
+	// tiny cert size to make tests go brrr (Go 1.24+ rejects RSA keys under 1024 bits)
+	certPrivKey, err := rsa.GenerateKey(rand.Reader, 1024)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -625,8 +625,8 @@ func makeRawCertsForTesting() ([][]byte, *x509.Certificate, []byte, []byte, erro
 		NotAfter:  time.Now().AddDate(10, 0, 0),
 	}
 
-	// tiny cert size to make tests go brrr
-	vpnCertPrivKey, err := rsa.GenerateKey(rand.Reader, 512)
+	// tiny cert size to make tests go brrr (Go 1.24+ rejects RSA keys under 1024 bits)
+	vpnCertPrivKey, err := rsa.GenerateKey(rand.Reader, 1024)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}

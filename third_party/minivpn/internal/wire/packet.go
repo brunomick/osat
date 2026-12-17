@@ -30,6 +30,7 @@ func MarshalPacket(p *model.Packet, packetAuth *ControlChannelSecurity) ([]byte,
 	case model.P_DATA_V2:
 		// we assume this is an encrypted data packet,
 		// so we serialize just the encrypted payload
+		buf.Write(p.Payload)
 
 	default:
 		// Chunks that of the packet which will be composed in different ways

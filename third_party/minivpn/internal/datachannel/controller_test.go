@@ -151,9 +151,40 @@ func Test_DataChannel_writePacket(t *testing.T) {
 				return
 			}
 			if diff := cmp.Diff(got, tt.want); diff != "" {
-				t.Errorf(diff)
+				t.Error(diff)
 			}
 		})
+	}
+}
+
+// AEAD modes don't pad: what gets encrypted is exactly the payload (OpenVPN only recognizes a
+// keepalive ping if it is exactly 16 bytes long). Non-AEAD modes still pad to the block size.
+func Test_DataChannel_encryptAndEncodePayload_padding(t *testing.T) {
+	ping := []byte{0x2A, 0x18, 0x7B, 0xF3, 0x64, 0x1E, 0xB4, 0xCB, 0x07, 0xED, 0x2D, 0x0A, 0x98, 0x1F, 0xC7, 0x48}
+	for _, tt := range []struct {
+		name  string
+		state *dataChannelState
+		want  int
+	}{
+		{"aead", makeTestingStateAEAD(), 16},
+		{"non-aead", makeTestingStateNonAEAD(), 32},
+	} {
+		var got []byte
+		dc := &DataChannel{
+			options:        &config.OpenVPNOptions{Compress: config.CompressionEmpty},
+			sessionManager: makeTestingSession(),
+			state:          tt.state,
+			encryptEncodeFn: func(_ model.Logger, padded []byte, _ *session.Manager, _ *dataChannelState) ([]byte, error) {
+				got = padded
+				return []byte{0x48}, nil
+			},
+		}
+		if _, err := dc.encryptAndEncodePayload(ping, tt.state); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != tt.want {
+			t.Errorf("%s: encrypted %d bytes, want %d", tt.name, len(got), tt.want)
+		}
 	}
 }
 
@@ -222,7 +253,7 @@ func Test_DataChannel_deadPacket(t *testing.T) {
 				return
 			}
 			if diff := cmp.Diff(got, tt.want); diff != "" {
-				t.Errorf(diff)
+				t.Error(diff)
 			}
 		})
 	}
@@ -342,7 +373,7 @@ func Test_Data_decrypt(t *testing.T) {
 				return
 			}
 			if diff := cmp.Diff(got, tt.want); diff != "" {
-				t.Errorf(diff)
+				t.Error(diff)
 			}
 		})
 	}

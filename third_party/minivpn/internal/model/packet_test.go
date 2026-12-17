@@ -152,7 +152,7 @@ func Test_NewPacket(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if diff := cmp.Diff(NewPacket(tt.args.opcode, tt.args.keyID, tt.args.payload), tt.want); diff != "" {
-				t.Errorf(diff)
+				t.Error(diff)
 			}
 		})
 	}
@@ -168,7 +168,7 @@ func Test_Packet_Log(t *testing.T) {
 		want := "> P_CONTROL_V1 {id=42, acks=[1]} localID=0000000000000000 remoteID=0000000000000000 [3 bytes]"
 		got := logger.Lines[0]
 		if diff := cmp.Diff(want, got); diff != "" {
-			t.Errorf(diff)
+			t.Error(diff)
 		}
 	})
 	t.Run("log data packet incoming", func(t *testing.T) {
@@ -180,7 +180,7 @@ func Test_Packet_Log(t *testing.T) {
 		want := "< P_DATA_V1 {id=42, acks=[2]} localID=0000000000000000 remoteID=0000000000000000 [3 bytes]"
 		got := logger.Lines[0]
 		if diff := cmp.Diff(want, got); diff != "" {
-			t.Errorf(diff)
+			t.Error(diff)
 		}
 	})
 }

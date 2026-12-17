@@ -163,7 +163,7 @@ func Test_Packet_Bytes(t *testing.T) {
 		}
 		want := []byte{40, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 		if diff := cmp.Diff(got, want); diff != "" {
-			t.Errorf(diff)
+			t.Error(diff)
 		}
 	})
 
@@ -302,6 +302,26 @@ func Test_Crash_WhileParsingServerHardResetPacket(t *testing.T) {
 	pa := &ControlChannelSecurity{Mode: ControlSecurityModeNone}
 	b, _ := MarshalPacket(packet, pa)
 	UnmarshalPacket(b, pa)
+}
+
+// Data packets carry the already encrypted and encoded payload (opcode, peer-id and all), whatever
+// the control channel security: it has to go out as is.
+func TestMarshalPacketData(t *testing.T) {
+	payload := []byte{0x48, 0x00, 0x00, 0x01, 0xde, 0xad, 0xbe, 0xef}
+	packet := model.NewPacket(model.P_DATA_V2, 0, payload)
+	for _, pa := range []*ControlChannelSecurity{
+		{Mode: ControlSecurityModeNone},
+		{Mode: ControlSecurityModeTLSAuth},
+		{Mode: ControlSecurityModeTLSCrypt},
+	} {
+		got, err := MarshalPacket(packet, pa)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(payload, got); diff != "" {
+			t.Error(diff)
+		}
+	}
 }
 
 func TestMarshalPacketTLSAuth(t *testing.T) {

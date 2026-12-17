@@ -183,9 +183,15 @@ func (d *DataChannel) encryptAndEncodePayload(plaintext []byte, dcs *dataChannel
 		return []byte{}, fmt.Errorf("%w: nothing to encrypt", ErrCannotEncrypt)
 	}
 
-	padded, err := doPadding(plaintext, d.options.Compress, dcs.dataCipher.blockSize())
-	if err != nil {
-		return []byte{}, fmt.Errorf("%w: %s", ErrCannotEncrypt, err)
+	// AEAD modes (GCM) don't use padding: OpenVPN doesn't pad nor unpad there, and a padded
+	// keepalive ping would not be recognized as such.
+	padded := plaintext
+	if !dcs.dataCipher.isAEAD() {
+		var err error
+		padded, err = doPadding(plaintext, d.options.Compress, dcs.dataCipher.blockSize())
+		if err != nil {
+			return []byte{}, fmt.Errorf("%w: %s", ErrCannotEncrypt, err)
+		}
 	}
 
 	encrypted, err := d.encryptEncodeFn(d.log, padded, d.sessionManager, d.state)
