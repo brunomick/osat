@@ -1,17 +1,25 @@
 import { get, writable } from 'svelte/store'
-import { api, errorText, type VpnInfo } from './api'
+import { api, errorText, type VpnInfo, type VpnKind } from './api'
 import { openAppTab, settingsSection, toast } from './stores'
 
-/** La VPN guardada y el estado del túnel (null hasta la primera consulta). */
+/** Las VPN guardadas y el estado del túnel (null hasta la primera consulta). */
 export const vpn = writable<VpnInfo | null>(null)
+
+/** Los tipos de VPN, en el orden en que se muestran. */
+export const vpnKinds: VpnKind[] = ['wireguard', 'openvpn']
+
+/** Las VPN configuradas. */
+export function configuredVpns(v: VpnInfo | null): VpnKind[] {
+  return v ? vpnKinds.filter((k) => v[k].configured) : []
+}
 
 let timer: ReturnType<typeof setTimeout> | undefined
 
-// Mientras la VPN está activada se consulta el estado: seguido mientras conecta, más espaciado después.
+// Mientras hay una VPN activada se consulta el estado: seguido mientras conecta, más espaciado después.
 function schedule() {
   clearTimeout(timer)
   const v = get(vpn)
-  if (!v?.enabled) return
+  if (!v?.active) return
   timer = setTimeout(refreshVpn, v.status.state === 'connecting' ? 2000 : 10000)
 }
 
@@ -29,25 +37,33 @@ function apply(v: VpnInfo) {
   schedule()
 }
 
-/** Botón de la VPN: la activa o desactiva; si todavía no hay una configurada, abre Ajustes → VPN. */
-export async function toggleVpn() {
+/**
+ * Botón de la VPN: si hay una activada, la desactiva; si hay una sola configurada, la activa; si hay dos, devuelve
+ * 'choose' (el botón muestra cuál activar). Sin ninguna configurada abre Ajustes → VPN.
+ */
+export async function toggleVpn(): Promise<'choose' | undefined> {
   const v = get(vpn)
-  if (!v?.configured) {
-    openVpnSettings()
+  if (v?.active) {
+    await setVpnActive('')
     return
   }
-  await setVpnEnabled(!v.enabled)
+  const kinds = configuredVpns(v)
+  if (kinds.length > 1) return 'choose'
+  if (kinds.length === 1) await setVpnActive(kinds[0])
+  else openVpnSettings()
 }
 
-export async function setVpnEnabled(on: boolean) {
+/** Activa la VPN kind (la otra se apaga) o, con '', la desactiva. */
+export async function setVpnActive(kind: VpnKind | '') {
   try {
-    apply(await api.vpnSetEnabled(on))
+    apply(await api.vpnSetActive(kind))
   } catch (e) {
     toast(errorText(e), 'error')
     await refreshVpn()
   }
 }
 
+/** Guarda el .conf de WireGuard. */
 export async function saveVpn(conf: string): Promise<boolean> {
   try {
     apply(await api.vpnSave(conf))
@@ -61,6 +77,25 @@ export async function saveVpn(conf: string): Promise<boolean> {
 export async function deleteVpn() {
   try {
     apply(await api.vpnDelete())
+  } catch (e) {
+    toast(errorText(e), 'error')
+  }
+}
+
+/** Guarda el .ovpn con los archivos que se importaron con él (nombre → contenido). */
+export async function saveOpenVpn(conf: string, files: Record<string, string>, username: string, password: string): Promise<boolean> {
+  try {
+    apply(await api.openVpnSave(conf, files, username, password))
+    return true
+  } catch (e) {
+    toast(errorText(e), 'error')
+    return false
+  }
+}
+
+export async function deleteOpenVpn() {
+  try {
+    apply(await api.openVpnDelete())
   } catch (e) {
     toast(errorText(e), 'error')
   }

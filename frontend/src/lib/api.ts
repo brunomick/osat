@@ -240,22 +240,37 @@ export interface WhatsNew {
 /** Estado del túnel de la VPN (app_vpn.go). */
 export type VpnState = 'off' | 'connecting' | 'on' | 'noResponse' | 'error'
 
+/** Tipo de VPN. Se usa una sola por vez. */
+export type VpnKind = 'wireguard' | 'openvpn'
+
 export interface VpnStatus {
   state: VpnState
+  /** La VPN activada (falta si está desactivada). */
+  kind?: VpnKind
   error?: string
   /** IP dentro del túnel. */
   address?: string
-  /** Endpoint del servidor, como está en el .conf. */
+  /** El servidor, como está en la configuración. */
   server?: string
-  /** Último handshake (segundos Unix). */
+  /** Último handshake de WireGuard (segundos Unix). */
   lastHandshake?: number
 }
 
-export interface VpnInfo {
+/** Una VPN guardada. */
+export interface VpnConf {
   configured: boolean
-  /** El .conf guardado, sin la clave privada (que está en el llavero). */
+  /** El .conf sin la clave privada (WireGuard) o el .ovpn con los bloques de secretos vacíos (OpenVPN): los secretos están guardados aparte. */
   conf: string
-  enabled: boolean
+  /** OpenVPN: pide usuario y contraseña (auth-user-pass). La contraseña está guardada y no vuelve. */
+  needsAuth?: boolean
+  username?: string
+}
+
+export interface VpnInfo {
+  wireguard: VpnConf
+  openvpn: VpnConf
+  /** La VPN activada ('' si no hay ninguna). */
+  active: VpnKind | ''
   status: VpnStatus
 }
 
@@ -822,11 +837,18 @@ export const api = {
 
   vpnGet: (): Promise<VpnInfo> => app().VpnGet(),
   vpnStatus: (): Promise<VpnStatus> => app().VpnStatus(),
-  /** Si el texto no trae PrivateKey, se conserva la clave guardada. */
+  /** WireGuard. Si el texto no trae PrivateKey, se conserva la clave guardada. */
   vpnSave: (conf: string): Promise<VpnInfo> => app().VpnSave(conf),
   vpnDelete: (): Promise<VpnInfo> => app().VpnDelete(),
-  /** Al activarla, si el túnel no levanta da error pero la VPN queda activada (nada sale por fuera). */
-  vpnSetEnabled: (on: boolean): Promise<VpnInfo> => app().VpnSetEnabled(on),
+  /**
+   * OpenVPN. files son los archivos importados con el .ovpn (nombre → contenido): los que nombra quedan adentro.
+   * Los bloques de secretos vacíos y la contraseña vacía conservan lo guardado.
+   */
+  openVpnSave: (conf: string, files: Record<string, string>, username: string, password: string): Promise<VpnInfo> =>
+    app().OpenVpnSave(conf, files, username, password),
+  openVpnDelete: (): Promise<VpnInfo> => app().OpenVpnDelete(),
+  /** Activa una VPN (la otra se apaga) o, con '', la desactiva. Si el túnel no levanta da error pero la VPN queda activada (nada sale por fuera). */
+  vpnSetActive: (kind: VpnKind | ''): Promise<VpnInfo> => app().VpnSetActive(kind),
 
   trustHostKey: (host: string, fingerprint: string): Promise<void> => app().TrustHostKey(host, fingerprint),
   forgetHostKey: (host: string): Promise<void> => app().ForgetHostKey(host),

@@ -1,12 +1,17 @@
-# VPN WireGuard integrada
+# VPN integrada (WireGuard y OpenVPN)
 
-Una sola VPN WireGuard que usa solo osat: con la VPN activa, las conexiones de
-osat salen por el túnel y el resto del equipo no cambia.
+Una VPN que usa solo osat: con la VPN activa, las conexiones de osat salen por el
+túnel y el resto del equipo no cambia. Se pueden tener configuradas una WireGuard
+y una OpenVPN, pero se usa una por vez.
 
 ## Cómo funciona
 
-- `internal/vpn`: `wireguard-go` + `tun/netstack` (gVisor), todo dentro del
-  proceso. No instala drivers ni pide permisos de administrador.
+- `internal/vpn`: el túnel corre dentro del proceso, con la pila de red de gVisor
+  (`tun/netstack` de `wireguard-go`). No instala drivers ni pide permisos de
+  administrador.
+  - **WireGuard**: `wireguard-go` (`tunnel.go`).
+  - **OpenVPN**: minivpn (`openvpn_tunnel.go`; ver *OpenVPN* más abajo), que
+    entrega paquetes IP que van a la misma pila de gVisor.
 - `vpn.Dial` / `vpn.DialTimeout` reemplazan al `net.Dial` directo en SSH/SFTP
   (`internal/remote/dial.go`), RDP, VNC, RD Gateway y el actualizador. Con salto
   por bastión, el bastión se alcanza por la VPN y el resto va por SSH.
@@ -17,16 +22,71 @@ osat salen por el túnel y el resto del equipo no cambia.
   - **mongosh** (`internal/remote/mongo.go`): un proxy SOCKS local
     (`proxyHost`/`proxyPort`) que sale con `vpn.Dial`. Las búsquedas DNS de
     `mongodb+srv://` las hace mongosh con el DNS del sistema.
-- **Falla cerrado**: con la VPN activada y el túnel caído, `Dial` devuelve
-  `vpn.ErrDown`; nunca sale directo. La excepción son los destinos de esta PC
-  (`localhost`, `127.0.0.0/8`, `::1`): salen siempre directo, porque por el
-  túnel no llegarían (p. ej. mongosh a un `kubectl port-forward` local). Las
-  redes privadas (10/8, 172.16/12, 192.168/16) siguen yendo por la VPN.
-- DNS: los nombres se resuelven con el `DNS` del `.conf`, dentro del túnel. Si
-  el `.conf` no trae DNS, con el del sistema. Lo único que sale por fuera es la
-  búsqueda del `Endpoint`.
-- Si el `.conf` no indica `PersistentKeepalive`, se usa 25 s: el handshake sale
-  al activar (así se sabe si el servidor contesta) y el NAT queda abierto.
+- **Falla cerrado**: con la VPN activada y el túnel caído (o OpenVPN todavía
+  conectando), `Dial` devuelve `vpn.ErrDown`; nunca sale directo. La excepción
+  son los destinos de esta PC (`localhost`, `127.0.0.0/8`, `::1`): salen siempre
+  directo, porque por el túnel no llegarían (p. ej. mongosh a un
+  `kubectl port-forward` local). Las redes privadas (10/8, 172.16/12,
+  192.168/16) siguen yendo por la VPN.
+- DNS: los nombres se resuelven con el DNS de la configuración (`DNS` del
+  `.conf`, `dhcp-option DNS` del `.ovpn`), dentro del túnel. Si no trae, con el
+  del sistema. Lo único que sale por fuera es la búsqueda del servidor de la VPN.
+- WireGuard: si el `.conf` no indica `PersistentKeepalive`, se usa 25 s: el
+  handshake sale al activar (así se sabe si el servidor contesta) y el NAT queda
+  abierto.
+
+## OpenVPN
+
+- minivpn es el fork de [ooni/minivpn](https://github.com/ooni/minivpn) del
+  [PR #76](https://github.com/ooni/minivpn/pull/76) (`tls-auth`, `tls-crypt` y
+  `tls-crypt-v2`), copiado en `third_party/minivpn` (con un `replace` en
+  `go.mod`) con tres arreglos: ver `third_party/minivpn/OSAT.md`.
+- `ParseOpenVPN` (`openvpn.go`) lee el `.ovpn` con todo adentro y revisa lo que
+  minivpn no revisa (con algunos datos inválidos hace `panic`). Lo que no hace
+  falta para salir por el túnel (rutas, scripts, `redirect-gateway`…) se ignora.
+  - `remote` (varios: se prueban en orden), `proto` y `port`; por defecto UDP y
+    1194.
+  - Certificado de cliente (`<cert>`/`<key>`, más `<extra-certs>`) y/o
+    `auth-user-pass`. `<ca>` es obligatorio.
+  - `tls-auth` (solo `key-direction 1` y `auth SHA1`: minivpn firma siempre así),
+    `tls-crypt` o `tls-crypt-v2`.
+  - Cifrado: minivpn no negocia (no manda `IV_CIPHERS`): usa uno fijo, que el
+    servidor acepta si está en su `data-ciphers`. Se toma el primero soportado de
+    `data-ciphers`, si no `cipher`, si no `AES-256-GCM`. Soportados: AES-GCM
+    (128/256) y AES-CBC (128/192/256); `auth` SHA1, SHA256 o SHA512.
+  - Compresión: solo `compress`/`compress stub` y `comp-lzo no`.
+  - No se admiten: `dev tap`, `<connection>`, PKCS#12, `secret` (clave
+    estática), proxies, `fragment`, claves privadas con contraseña. IPv6 dentro
+    del túnel tampoco (los `dhcp-option DNS` IPv6 se ignoran).
+  - minivpn no verifica `remote-cert-tls` ni `verify-x509-name`: valida el
+    certificado del servidor solo contra la CA.
+- Al importar se eligen el `.ovpn` y los archivos que nombra
+  (`InlineOpenVPNFiles`): `ca ca.crt`, `tls-auth ta.key 1`,
+  `auth-user-pass credenciales.txt`… quedan como bloques adentro.
+- La conexión con el servidor sigue en segundo plano (`StartOpenVPN` solo falla
+  si la configuración no sirve): conectando, activa, no contesta o error.
+  - minivpn deja los errores del handshake TLS solo en su log y espera hasta el
+    plazo: osat los toma de ahí (`ovpnLogger`) y corta enseguida. Usuario o
+    contraseña rechazados no se reintentan.
+  - minivpn no manda pings de keepalive: osat manda el ping de OpenVPN cada
+    10 s.
+  - minivpn no sabe renegociar las claves: osat mira el opcode de lo que llega
+    (`ovpnConn`) y, si el servidor pide renegociar (`reneg-sec`, por defecto una
+    hora), se vuelve a conectar. También si la conexión se corta o el servidor
+    no manda nada por un minuto. Si la IP no cambia, la pila de red sigue y las
+    conexiones abiertas aguantan el corte.
+  - Si hay varios `remote`, cada reintento prueba el siguiente.
+- MTU de la pila de red: 1400 (o el `tun-mtu`, si es menor), para que un paquete
+  con lo que agrega OpenVPN entre en 1500 sin fragmentarse.
+
+### Probar contra un servidor
+
+`TestOpenVPNServer` (`internal/vpn/openvpn_test.go`) no corre en CI: con
+`OSAT_OPENVPN_TEST_CONF` (un `.ovpn` con todo adentro),
+`OSAT_OPENVPN_TEST_DIAL` (un `host:puerto` TCP del otro lado del túnel) y, si
+hace falta, `OSAT_OPENVPN_TEST_USER`/`_PASS`, conecta y abre conexiones por el
+túnel. Con `OSAT_OPENVPN_TEST_WAIT=75s` espera y vuelve a probar (para los pings
+y la renegociación, con `reneg-sec 30` en el servidor).
 
 ## Qué no pasa por la VPN
 
@@ -39,20 +99,36 @@ IronRDP (opción del cliente del sistema apagada) el gateway sí va por la VPN.
 
 ## Guardado
 
-- `vpn.json` en la carpeta de datos: el `.conf` sin `PrivateKey` y si está
-  activada (se vuelve a activar al abrir osat).
-- La clave privada, en el llavero del sistema (`osat` / `vpn-private-key`).
+- WireGuard: `vpn.json` en la carpeta de datos, con el `.conf` sin `PrivateKey`
+  y si está activada. La clave privada, en el llavero del sistema (`osat` /
+  `vpn-private-key`).
+- OpenVPN: `openvpn.json`, con el `.ovpn` con los bloques `<key>`, `<tls-auth>`,
+  `<tls-crypt>` y `<tls-crypt-v2>` vacíos, el usuario y si está activada. Esos
+  bloques y la contraseña van en `openvpn.secrets`, cifrados con AES-256-GCM; la
+  clave, en el llavero (`osat` / `openvpn-secrets-key`). No van directo al
+  llavero porque el de Windows no guarda más de 2560 bytes por entrada.
+  - Al guardar, un bloque vacío conserva lo guardado y uno que no está deja de
+    usarse; la contraseña vacía conserva la guardada.
+  - minivpn lee las claves de `tls-auth`/`tls-crypt`/`tls-crypt-v2` solo de un
+    archivo: van a uno temporal (solo para la cuenta) que se borra al terminar
+    el handshake.
+- Se activa una sola: la que quedó activada se vuelve a activar al abrir osat.
 
 ## Interfaz
 
 - Botón (escudo) en la cabecera del sidebar, entre snippets y ajustes: activa o
   desactiva. Solo aparece con una VPN configurada (sin ninguna, se configura en
-  Ajustes → VPN). Color según el estado: verde activa, amarillo conectando, rojo
-  si no contesta o no levantó.
-- Ajustes → VPN: pegar o importar el `.conf`, guardar, borrar y activar.
+  Ajustes → VPN). Con las dos configuradas y apagadas, un menú debajo del botón
+  pregunta cuál activar. Color según el estado: verde activa, amarillo
+  conectando, rojo si no contesta o no levantó.
+- Ajustes → VPN: cuál está activa, y un recuadro por VPN para pegar o importar
+  la configuración, guardarla y borrarla (OpenVPN, con usuario y contraseña si
+  el `.ovpn` tiene `auth-user-pass`).
 
 ## Pendiente
 
 - Navegador integrado por la VPN (SOCKS local + `--proxy-server` de WebView2).
 - Botón en la vista de Android.
-- Varias VPN o una por conexión.
+- Varias VPN de cada tipo o una por conexión.
+- OpenVPN: renegociar sin reconectar, negociar el cifrado y verificar
+  `remote-cert-tls` (dentro de minivpn).

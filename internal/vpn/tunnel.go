@@ -147,7 +147,13 @@ func resolveEndpoint(ep string) (string, error) {
 func (t *tunnel) close() { t.dev.Close() }
 
 func (t *tunnel) dial(ctx context.Context, network, addr string) (net.Conn, error) {
-	if t.noDNS {
+	return dialNet(ctx, t.net, t.noDNS, network, addr)
+}
+
+// dialNet abre una conexión por la pila de red del túnel. Con noDNS (la configuración no trae DNS)
+// los nombres se resuelven con el DNS del sistema.
+func dialNet(ctx context.Context, tnet *netstack.Net, noDNS bool, network, addr string) (net.Conn, error) {
+	if noDNS {
 		host, port, err := net.SplitHostPort(addr)
 		if err != nil {
 			return nil, err
@@ -160,7 +166,7 @@ func (t *tunnel) dial(ctx context.Context, network, addr string) (net.Conn, erro
 			addr = net.JoinHostPort(ips[0], port)
 		}
 	}
-	return t.net.DialContext(ctx, network, addr)
+	return tnet.DialContext(ctx, network, addr)
 }
 
 // lastHandshake es el handshake más reciente con algún servidor (cero si no hubo).
@@ -183,38 +189,96 @@ func (t *tunnel) lastHandshake() time.Time {
 	return time.Unix(last, 0)
 }
 
+// status es el estado del túnel WireGuard: activo si hubo handshake hace poco.
+func (t *tunnel) status() Status {
+	s := Status{Kind: KindWireGuard, Address: t.address, Server: t.server}
+	hs := t.lastHandshake()
+	switch {
+	case !hs.IsZero() && time.Since(hs) < handshakeLife:
+		s.State = StateOn
+		s.LastHandshake = hs.Unix()
+	case time.Since(t.started) < handshakeWait:
+		s.State = StateConnecting
+	default:
+		s.State = StateNoResponse
+	}
+	return s
+}
+
 // ---------- Estado global ----------
+
+// Tipos de VPN (Status.Kind).
+const (
+	KindWireGuard = "wireguard"
+	KindOpenVPN   = "openvpn"
+)
+
+// backend es un túnel levantado: WireGuard (tunnel) u OpenVPN (ovpnTunnel).
+type backend interface {
+	dial(ctx context.Context, network, addr string) (net.Conn, error)
+	status() Status
+	close()
+}
 
 var (
 	mu      sync.Mutex
-	cur     *tunnel // nil si no hay túnel levantado
+	cur     backend // nil si no hay túnel levantado
+	curKind string  // de qué tipo es la VPN activada
 	wanted  bool    // la VPN está activada (aunque el túnel haya fallado)
 	lastErr error   // por qué falló el túnel, si wanted y cur == nil
 )
 
-// Start activa la VPN con cfg (si ya había un túnel, lo reemplaza). Aunque
+// Start activa la VPN WireGuard con cfg (si ya había un túnel, lo reemplaza). Aunque
 // falle, la VPN queda activada: las conexiones dan error en vez de salir
 // directo, hasta que se desactive.
 func Start(cfg Config) error {
+	return startBackend(KindWireGuard, func() (backend, error) {
+		if err := cfg.validate(); err != nil {
+			return nil, err
+		}
+		t, err := start(cfg)
+		if err != nil {
+			return nil, err
+		}
+		slog.Info("VPN activada", "kind", KindWireGuard, "server", t.server, "address", t.address)
+		return t, nil
+	})
+}
+
+// StartOpenVPN activa la VPN OpenVPN con cfg, como Start. La conexión con el servidor sigue en
+// segundo plano (Current dice cómo va): acá solo falla si la configuración no sirve.
+func StartOpenVPN(cfg OpenVPNConfig) error {
+	return startBackend(KindOpenVPN, func() (backend, error) {
+		if err := cfg.validate(); err != nil {
+			return nil, err
+		}
+		t := startOpenVPN(cfg)
+		slog.Info("VPN activada", "kind", KindOpenVPN, "server", cfg.Remotes[0].String())
+		return t, nil
+	})
+}
+
+// Fail deja activada la VPN kind pero en error, con err como motivo: para cuando la configuración
+// guardada no se puede usar. Las conexiones fallan en vez de salir directo.
+func Fail(kind string, err error) {
+	startBackend(kind, func() (backend, error) { return nil, err })
+}
+
+func startBackend(kind string, open func() (backend, error)) error {
 	mu.Lock()
 	defer mu.Unlock()
 	if cur != nil {
 		cur.close()
 		cur = nil
 	}
-	wanted = true
-	err := cfg.validate()
-	var t *tunnel
-	if err == nil {
-		t, err = start(cfg)
-	}
+	wanted, curKind = true, kind
+	b, err := open()
 	if err != nil {
 		lastErr = err
-		slog.Warn("no se pudo levantar la VPN", "err", err)
+		slog.Warn("no se pudo levantar la VPN", "kind", kind, "err", err)
 		return err
 	}
-	cur, lastErr = t, nil
-	slog.Info("VPN activada", "server", t.server, "address", t.address)
+	cur, lastErr = b, nil
 	return nil
 }
 
@@ -228,7 +292,7 @@ func Stop() {
 		cur = nil
 		slog.Info("VPN desactivada")
 	}
-	wanted, lastErr = false, nil
+	wanted, curKind, lastErr = false, "", nil
 }
 
 // Enabled dice si la VPN está activada (aunque el túnel haya fallado: en ese
@@ -296,16 +360,17 @@ const (
 // Status es el estado de la VPN para mostrar.
 type Status struct {
 	State         string `json:"state"`
+	Kind          string `json:"kind,omitempty"` // KindWireGuard o KindOpenVPN (vacío si está desactivada)
 	Error         string `json:"error,omitempty"`
 	Address       string `json:"address,omitempty"` // IP dentro del túnel
-	Server        string `json:"server,omitempty"`  // endpoint del .conf
+	Server        string `json:"server,omitempty"`  // servidor de la configuración
 	LastHandshake int64  `json:"lastHandshake,omitempty"`
 }
 
 // Current devuelve el estado de la VPN.
 func Current() Status {
 	mu.Lock()
-	t, w, e := cur, wanted, lastErr
+	t, k, w, e := cur, curKind, wanted, lastErr
 	mu.Unlock()
 	switch {
 	case !w:
@@ -315,18 +380,7 @@ func Current() Status {
 		if e != nil {
 			msg = e.Error()
 		}
-		return Status{State: StateError, Error: msg}
+		return Status{State: StateError, Kind: k, Error: msg}
 	}
-	s := Status{Address: t.address, Server: t.server}
-	hs := t.lastHandshake()
-	switch {
-	case !hs.IsZero() && time.Since(hs) < handshakeLife:
-		s.State = StateOn
-		s.LastHandshake = hs.Unix()
-	case time.Since(t.started) < handshakeWait:
-		s.State = StateConnecting
-	default:
-		s.State = StateNoResponse
-	}
-	return s
+	return t.status()
 }

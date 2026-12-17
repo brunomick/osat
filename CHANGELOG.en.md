@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **OpenVPN VPN, alongside WireGuard**: in *Settings → VPN* you import the `.ovpn` together with the files it names (`ca.crt`, `client.crt`, `client.key`, `ta.key`…) or paste it with everything inside, and fill in the username and password if it asks for them. It works over UDP or TCP, with a client certificate and/or username and password, and with `tls-auth`, `tls-crypt` or `tls-crypt-v2`. Like WireGuard, it's for osat only: it installs no drivers and doesn't touch the computer's network. Private keys and the password are stored encrypted. If the server stops answering or asks to renegotiate the keys, osat reconnects by itself (with the same IP, open connections carry on).
+- **With both WireGuard and OpenVPN configured**, the shield in the sidebar asks which one to turn on in a menu; only one is used at a time. *Settings → VPN* picks the active one.
+
 ## [1.4.2] - 2026-12-03
 
 It brings everything in the 1.4.0-beta.1 and 1.4.1-beta.1 betas (separate credentials and a default gateway for RDP, installing on Windows with one command, full screen with `F11`, the page icon in site tabs, "Replace key and connect" with OpenSSH's `known_hosts`, local destinations going out directly with the VPN) and also:

@@ -14,7 +14,9 @@
   import { version } from '../../package.json'
   import { isAndroid, platform } from '../lib/platform'
   import { checkForUpdates } from '../lib/updates'
-  import { deleteVpn, saveVpn, setVpnEnabled, vpn } from '../lib/vpn'
+  import { deleteOpenVpn, deleteVpn, saveOpenVpn, saveVpn, setVpnActive, vpn } from '../lib/vpn'
+  import { get } from 'svelte/store'
+  import type { VpnKind } from '../lib/api'
 
   export let tab: Tab
 
@@ -46,18 +48,33 @@
     vpnCat.scrollIntoView({ block: 'start' })
   }
 
-  // VPN: el texto del .conf se edita acá y se guarda con el botón (la clave privada nunca vuelve del backend).
+  // VPN: el texto del .conf (WireGuard) y del .ovpn (OpenVPN) se edita acá y se guarda con el botón (los secretos
+  // nunca vuelven del backend).
   let vpnConf = ''
+  let ovpnConf = ''
+  let ovpnUser = ''
+  let ovpnPass = ''
   let vpnLoaded = false
   let savingVpn = false
+  let savingOvpn = false
   $: if ($vpn && !vpnLoaded) {
-    vpnConf = $vpn.conf
+    vpnConf = $vpn.wireguard.conf
+    ovpnConf = $vpn.openvpn.conf
+    ovpnUser = $vpn.openvpn.username ?? ''
     vpnLoaded = true
+  }
+  // Usuario y contraseña, solo si el .ovpn los pide.
+  $: ovpnNeedsAuth = /^\s*(--)?auth-user-pass\b/m.test(ovpnConf)
+  // Si activarla falla, el selector vuelve a mostrar la que quedó.
+  async function pickVpn(e: Event) {
+    const sel = e.currentTarget as HTMLSelectElement
+    await setVpnActive(sel.value as VpnKind | '')
+    sel.value = get(vpn)?.active ?? ''
   }
   async function saveVpnConf() {
     savingVpn = true
     if (await saveVpn(vpnConf)) {
-      vpnConf = $vpn?.conf ?? vpnConf
+      vpnConf = $vpn?.wireguard.conf ?? vpnConf
       toast(tr('settings.vpnSaved'))
     }
     savingVpn = false
@@ -75,6 +92,41 @@
     if (!ok) return
     await deleteVpn()
     vpnConf = ''
+  }
+  async function saveOvpnConf(files: Record<string, string> = {}) {
+    savingOvpn = true
+    if (await saveOpenVpn(ovpnConf, files, ovpnUser, ovpnPass)) {
+      ovpnConf = $vpn?.openvpn.conf ?? ovpnConf
+      ovpnUser = $vpn?.openvpn.username ?? ovpnUser
+      ovpnPass = ''
+      toast(tr('settings.vpnSaved'))
+    }
+    savingOvpn = false
+  }
+  // Se eligen el .ovpn y los archivos que nombra (certificados, claves, el de usuario y contraseña). Sin .ovpn, los
+  // archivos van con el texto que ya está en el cuadro (por si faltaba alguno).
+  async function importOvpnFiles(e: Event) {
+    const input = e.currentTarget as HTMLInputElement
+    const list = [...(input.files ?? [])]
+    input.value = ''
+    if (!list.length) return
+    const confs = list.filter((f) => /\.(ovpn|conf)$/i.test(f.name))
+    if (confs.length > 1 || (!confs.length && !ovpnConf.trim())) {
+      toast(tr(confs.length > 1 ? 'settings.ovpnImportOne' : 'settings.ovpnImportNone'), 'error')
+      return
+    }
+    const files: Record<string, string> = {}
+    for (const f of list) if (f !== confs[0]) files[f.name] = await f.text()
+    if (confs.length) ovpnConf = await confs[0].text()
+    await saveOvpnConf(files)
+  }
+  async function removeOvpn() {
+    const ok = await confirmDialog({ title: tr('settings.ovpnDelete'), message: tr('settings.ovpnDeleteConfirm'), okText: tr('settings.ovpnDelete'), danger: true })
+    if (!ok) return
+    await deleteOpenVpn()
+    ovpnConf = ''
+    ovpnUser = ''
+    ovpnPass = ''
   }
   $: if ($settingsSection === 'claude' && claudeCat) {
     settingsSection.set(null)
@@ -677,33 +729,83 @@
     <details class="cat" bind:this={vpnCat} open={opened['vpn']} on:toggle={(e) => toggle('vpn', e)}>
       <summary><Icon name="chevron" size={14} /><h3>{$t('settings.vpn')}</h3></summary>
       <div class="content">
-        <label class="row check">
-          <input type="checkbox" checked={!!$vpn?.enabled} disabled={!$vpn?.configured} on:change={(e) => setVpnEnabled(e.currentTarget.checked)} />
-          <span>{$t('settings.vpnEnable')}</span>
+        <label class="row">
+          <span>{$t('settings.vpnActive')}</span>
+          <select value={$vpn?.active ?? ''} on:change={pickVpn}>
+            <option value="">{$t('settings.vpnNone')}</option>
+            <option value="wireguard" disabled={!$vpn?.wireguard.configured}>{$t('sidebar.vpnKind_wireguard')}</option>
+            <option value="openvpn" disabled={!$vpn?.openvpn.configured}>{$t('sidebar.vpnKind_openvpn')}</option>
+          </select>
         </label>
-        {#if $vpn?.enabled}
+        {#if $vpn?.active}
+          {@const kind = $vpn.status.kind ?? $vpn.active}
           <p class="small vpnstate {$vpn.status.state}">
-            {$t(`sidebar.vpn_${$vpn.status.state}`, { server: $vpn.status.server ?? '', address: $vpn.status.address ?? '', error: $vpn.status.error ?? '' })}
+            {$t(`sidebar.vpn_${$vpn.status.state}`, {
+              kind: $t(`sidebar.vpnKind_${kind}`),
+              server: $vpn.status.server ?? '',
+              address: $vpn.status.address ?? '',
+              error: $vpn.status.error ?? '',
+            })}
           </p>
         {/if}
-        <textarea
-          class="vpnconf"
-          rows="10"
-          spellcheck="false"
-          autocomplete="off"
-          aria-label={$t('settings.vpnConf')}
-          placeholder={$t('settings.vpnConfPlaceholder')}
-          bind:value={vpnConf}
-        />
-        <div class="pick">
-          <button class="primary" disabled={savingVpn || !vpnConf.trim()} on:click={saveVpnConf}>{$t('settings.vpnSave')}</button>
-          <label class="button">
-            {$t('settings.vpnImport')}
-            <input type="file" accept=".conf,text/plain" hidden on:change={importVpnFile} />
-          </label>
-          <button class="danger" disabled={!$vpn?.configured} on:click={removeVpn}>{$t('settings.vpnDelete')}</button>
-        </div>
         <p class="muted small">{$t('settings.vpnHelp')}</p>
+        <fieldset class="minibox">
+          <legend>{$t('sidebar.vpnKind_wireguard')}</legend>
+          <textarea
+            class="vpnconf"
+            rows="10"
+            spellcheck="false"
+            autocomplete="off"
+            aria-label={$t('settings.vpnConf')}
+            placeholder={$t('settings.vpnConfPlaceholder')}
+            bind:value={vpnConf}
+          />
+          <div class="pick">
+            <button class="primary" disabled={savingVpn || !vpnConf.trim()} on:click={saveVpnConf}>{$t('settings.vpnSave')}</button>
+            <label class="button">
+              {$t('settings.vpnImport')}
+              <input type="file" accept=".conf,text/plain" hidden on:change={importVpnFile} />
+            </label>
+            <button class="danger" disabled={!$vpn?.wireguard.configured} on:click={removeVpn}>{$t('settings.vpnDelete')}</button>
+          </div>
+          <p class="muted small">{$t('settings.vpnWgHelp')}</p>
+        </fieldset>
+        <fieldset class="minibox">
+          <legend>{$t('sidebar.vpnKind_openvpn')}</legend>
+          <textarea
+            class="vpnconf"
+            rows="12"
+            spellcheck="false"
+            autocomplete="off"
+            aria-label={$t('settings.ovpnConf')}
+            placeholder={$t('settings.ovpnConfPlaceholder')}
+            bind:value={ovpnConf}
+          />
+          {#if ovpnNeedsAuth}
+            <label class="row">
+              <span>{$t('settings.defaultsUser')}</span>
+              <input bind:value={ovpnUser} autocomplete="off" spellcheck="false" />
+            </label>
+            <label class="row">
+              <span>{$t('settings.defaultsPassword')}</span>
+              <input
+                type="password"
+                bind:value={ovpnPass}
+                autocomplete="new-password"
+                placeholder={$vpn?.openvpn.configured && $vpn.openvpn.needsAuth ? $t('form.secretSaved') : ''}
+              />
+            </label>
+          {/if}
+          <div class="pick">
+            <button class="primary" disabled={savingOvpn || !ovpnConf.trim()} on:click={() => saveOvpnConf()}>{$t('settings.vpnSave')}</button>
+            <label class="button">
+              {$t('settings.ovpnImport')}
+              <input type="file" accept=".ovpn,.conf,.crt,.pem,.key,.txt,text/plain" multiple hidden on:change={importOvpnFiles} />
+            </label>
+            <button class="danger" disabled={!$vpn?.openvpn.configured} on:click={removeOvpn}>{$t('settings.ovpnDelete')}</button>
+          </div>
+          <p class="muted small">{$t('settings.ovpnHelp')}</p>
+        </fieldset>
       </div>
     </details>
 

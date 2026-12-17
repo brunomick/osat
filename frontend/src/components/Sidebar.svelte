@@ -4,7 +4,7 @@
   import { createEventDispatcher, onDestroy, onMount } from 'svelte'
   import Icon from '../lib/Icon.svelte'
   import { treeNav } from '../lib/treenav'
-  import { toggleVpn, vpn } from '../lib/vpn'
+  import { configuredVpns, setVpnActive, toggleVpn, vpn } from '../lib/vpn'
   import LogoMark from '../lib/LogoMark.svelte'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import ConnRow from './ConnRow.svelte'
@@ -87,6 +87,22 @@
       ],
     }
   }
+
+  // Botón de la VPN. Con WireGuard y OpenVPN configuradas y las dos apagadas, un menú debajo pregunta cuál activar.
+  async function vpnClick(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    if ((await toggleVpn()) !== 'choose') return
+    menu = {
+      x: r.left,
+      y: r.bottom + 4,
+      items: configuredVpns($vpn).map((kind) => ({
+        label: tr('sidebar.vpnUse', { kind: tr(`sidebar.vpnKind_${kind}`) }),
+        icon: 'shield',
+        action: () => setVpnActive(kind),
+      })),
+    }
+  }
+  $: vpnKind = $vpn?.status.kind ?? $vpn?.active ?? ''
 
   let query = ''
   // Grupos plegados o abiertos a mano: se recuerdan al reabrir osat. Un grupo que no figura arranca
@@ -752,17 +768,24 @@
       <Icon name="code" size={15} />
     </button>
     <!-- Solo con una VPN configurada (o activada): sin ninguna, se configura en Ajustes → VPN. -->
-    {#if $vpn?.configured || $vpn?.enabled}
+    {#if $vpn && (configuredVpns($vpn).length > 0 || $vpn.active)}
+      {@const choose = !$vpn.active && configuredVpns($vpn).length > 1}
       <button
-        class="icon vpn {$vpn.enabled ? $vpn.status.state : 'off'}"
-        title={!$vpn.enabled
-          ? $tl('sidebar.vpnOff')
-          : $tl(`sidebar.vpn_${$vpn.status.state}`, { server: $vpn.status.server ?? '', address: $vpn.status.address ?? '', error: $vpn.status.error ?? '' })}
+        class="icon vpn {$vpn.active ? $vpn.status.state : 'off'}"
+        title={!$vpn.active
+          ? $tl(choose ? 'sidebar.vpnOffChoose' : 'sidebar.vpnOff')
+          : $tl(`sidebar.vpn_${$vpn.status.state}`, {
+              kind: vpnKind ? $tl(`sidebar.vpnKind_${vpnKind}`) : '',
+              server: $vpn.status.server ?? '',
+              address: $vpn.status.address ?? '',
+              error: $vpn.status.error ?? '',
+            })}
         aria-label={$tl('sidebar.vpn')}
-        aria-pressed={!!$vpn.enabled}
-        on:click={toggleVpn}
+        aria-pressed={!!$vpn.active}
+        aria-haspopup={choose ? 'menu' : undefined}
+        on:click={vpnClick}
       >
-        <Icon name="shield" size={15} filled={!!$vpn.enabled && $vpn.status.state === 'on'} />
+        <Icon name="shield" size={15} filled={!!$vpn.active && $vpn.status.state === 'on'} />
       </button>
     {/if}
     <button class="icon" title={$tl('sidebar.settingsTip', { keys: keys('Ctrl+,') })} aria-label={$tl('sidebar.settings')} on:click={() => openAppTab('settings')}>

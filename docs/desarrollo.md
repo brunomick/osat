@@ -233,6 +233,8 @@ internal/store/workspaces.go espacios de trabajo (workspaces.json): la última s
 internal/localfs            archivos de esta PC (panel "Este equipo"); papelera de Windows y de freedesktop (Linux)
 internal/osdrag             arrastrar archivos desde osat al Explorador (drag & drop OLE, Windows)
 internal/winutil            utilidades Win32 compartidas
+internal/vpn                VPN solo para osat: WireGuard (wireguard-go) y OpenVPN (minivpn) sobre la pila de red de gVisor (ver docs/vpn.md)
+third_party/minivpn         minivpn (fork con tls-auth/tls-crypt) con los arreglos de osat, por replace en go.mod (ver su OSAT.md)
 frontend/src/lib            api (bindings tipados), stores, diálogos, flujo de conexión
 frontend/src/components     Sidebar, TabBar, TerminalView, SftpView, RepoView, BrowserView, Transfers, etc.
 ```
@@ -315,4 +317,4 @@ Podés usarlo, estudiarlo, modificarlo y compartirlo, también con tus cambios, 
 
 Copyright (C) 2026 Bruno Mick
 
-Las dependencias incluidas en el ejecutable tienen sus propias licencias (MIT, BSD, ISC, Apache-2.0 y OFL-1.1, todas compatibles con la GPL-3.0): ver [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+Las dependencias incluidas en el ejecutable tienen sus propias licencias (MIT, BSD, ISC, Apache-2.0, OFL-1.1 y GPL-3.0, todas compatibles con la GPL-3.0): ver [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
