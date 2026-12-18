@@ -20,22 +20,16 @@
 
   export let tab: Tab
 
-  // Cada categoría se despliega o se pliega; se recuerda cuáles quedaron abiertas (al principio, solo Apariencia).
-  const OPEN_KEY = 'osat.settingsOpen'
-  let opened: Record<string, boolean> = (() => {
-    try {
-      return JSON.parse(localStorage.getItem(OPEN_KEY) ?? '{"appearance":true}') as Record<string, boolean>
-    } catch {
-      return { appearance: true }
-    }
-  })()
+  // Cada categoría se despliega o se pliega. No se guarda: la pestaña abre siempre con solo Apariencia
+  // desplegada. Antes se recordaba en osat.settingsOpen; se borra lo que haya quedado.
+  try {
+    localStorage.removeItem('osat.settingsOpen')
+  } catch {
+    // sin almacenamiento: no hay nada que borrar
+  }
+  let opened: Record<string, boolean> = { appearance: true }
   function toggle(id: string, e: Event) {
     opened = { ...opened, [id]: (e.currentTarget as HTMLDetailsElement).open }
-    try {
-      localStorage.setItem(OPEN_KEY, JSON.stringify(opened))
-    } catch {
-      // sin almacenamiento: vale hasta cerrar la pestaña
-    }
   }
 
   // Compartir una terminal con el puente apagado abre esta pestaña con "Puente MCP" desplegada (ver toggleShare).
