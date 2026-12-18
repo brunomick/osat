@@ -12,36 +12,68 @@ import (
 )
 
 // OpenVPN es la VPN OpenVPN guardada en openvpn.json: el .ovpn sin los secretos (los bloques
-// <key>, <tls-auth>, <tls-crypt> y <tls-crypt-v2> quedan vacíos), el usuario de auth-user-pass y si
-// está activada.
+// <key>, <tls-auth>, <tls-crypt> y <tls-crypt-v2> quedan vacíos) y el usuario de auth-user-pass.
 //
-// Los secretos (esos bloques y la contraseña) van en openvpn.secrets cifrados con AES-256-GCM, y la
-// clave en el keyring: en el keyring de Windows no entran (no guarda más de 2560 bytes por entrada
-// y una clave privada RSA de 4096 bits ya pasa).
+// Los secretos (esos bloques y la contraseña) van en el mismo archivo, cifrados con AES-256-GCM, y
+// la clave en el keyring: en el keyring de Windows no entran (no guarda más de 2560 bytes por
+// entrada y una clave privada RSA de 4096 bits ya pasa). Al estar en el mismo archivo, la
+// configuración y sus secretos se guardan y se borran juntos, de una vez.
 type OpenVPN struct {
 	Conf     string `json:"conf"`
 	Username string `json:"username,omitempty"`
-	Enabled  bool   `json:"enabled"`
+	// Enabled es de las versiones de antes de vpn-active (ver ActiveVPN): solo se lee si no está.
+	Enabled bool `json:"enabled,omitempty"`
 }
 
-// openVPNKeyID es la entrada del keyring con la clave de openvpn.secrets.
+// openVPNFile es lo que hay en openvpn.json.
+type openVPNFile struct {
+	OpenVPN
+	Secrets []byte `json:"secrets,omitempty"` // nonce + secretos cifrados (en el JSON, en base64)
+}
+
+// openVPNKeyID es la entrada del keyring con la clave de los secretos.
 const openVPNKeyID = "openvpn-secrets-key"
 
-// openVPNAAD ata el archivo cifrado a su uso.
+// openVPNAAD ata los secretos cifrados a su uso.
 var openVPNAAD = []byte("osat-openvpn-secrets")
 
-func (s *Store) openVPNPath() string        { return filepath.Join(s.dir, "openvpn.json") }
-func (s *Store) openVPNSecretsPath() string { return filepath.Join(s.dir, "openvpn.secrets") }
+func (s *Store) openVPNPath() string { return filepath.Join(s.dir, "openvpn.json") }
 
-// OpenVPN devuelve la VPN OpenVPN guardada (Conf vacío si no hay).
+// openVPNLegacySecretsPath es donde guardaban los secretos versiones de prueba anteriores (aparte de
+// openvpn.json): se lee si openvpn.json no los trae y se borra al guardar.
+func (s *Store) openVPNLegacySecretsPath() string { return filepath.Join(s.dir, "openvpn.secrets") }
+
+// readOpenVPN lee openvpn.json (vacío, sin error, si no hay). Los secretos que todavía estén en el
+// archivo aparte quedan en Secrets.
+func (s *Store) readOpenVPN() (openVPNFile, error) {
+	var f openVPNFile
+	b, err := os.ReadFile(s.openVPNPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return f, nil
+	}
+	if err != nil {
+		return f, err
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		return f, err
+	}
+	if len(f.Secrets) == 0 {
+		legacy, err := os.ReadFile(s.openVPNLegacySecretsPath())
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return f, err
+		}
+		f.Secrets = legacy
+	}
+	return f, nil
+}
+
+// OpenVPN devuelve la VPN OpenVPN guardada (Conf vacío si no hay o no se puede leer: qué VPN está
+// activada no sale de acá, ver ActiveVPN).
 func (s *Store) OpenVPN() OpenVPN {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var v OpenVPN
-	if b, err := os.ReadFile(s.openVPNPath()); err == nil {
-		json.Unmarshal(b, &v)
-	}
-	return v
+	f, _ := s.readOpenVPN()
+	return f.OpenVPN
 }
 
 // OpenVPNSecrets devuelve los secretos guardados (vacío si no hay ninguno).
@@ -49,12 +81,12 @@ func (s *Store) OpenVPNSecrets() (map[string]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := map[string]string{}
-	b, err := os.ReadFile(s.openVPNSecretsPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return out, nil
-	}
+	f, err := s.readOpenVPN()
 	if err != nil {
 		return nil, i18n.Err("vpn.ovpnSecretsUnreadable", err)
+	}
+	if len(f.Secrets) == 0 {
+		return out, nil
 	}
 	key, err := openVPNKey(false)
 	if err != nil {
@@ -65,10 +97,10 @@ func (s *Store) OpenVPNSecrets() (map[string]string, error) {
 		return nil, i18n.Err("vpn.ovpnSecretsUnreadable", err)
 	}
 	n := g.NonceSize()
-	if len(b) < n {
-		return nil, i18n.Err("vpn.ovpnSecretsUnreadable", errors.New("openvpn.secrets"))
+	if len(f.Secrets) < n {
+		return nil, i18n.Err("vpn.ovpnSecretsUnreadable", errors.New("openvpn.json"))
 	}
-	plain, err := g.Open(nil, b[:n], b[n:], openVPNAAD)
+	plain, err := g.Open(nil, f.Secrets[:n], f.Secrets[n:], openVPNAAD)
 	if err != nil {
 		return nil, i18n.Err("vpn.ovpnSecretsUnreadable", err)
 	}
@@ -78,12 +110,17 @@ func (s *Store) OpenVPNSecrets() (map[string]string, error) {
 	return out, nil
 }
 
-// SaveOpenVPN guarda la VPN y, si secrets no es nil, reemplaza los secretos guardados. Si falla,
-// quedan la configuración y los secretos que había: nunca una mezcla de los viejos con los nuevos.
+// SaveOpenVPN guarda la VPN y, si secrets no es nil, reemplaza los secretos guardados (con nil se
+// conservan). La configuración y los secretos se escriben juntos, en un solo archivo: si falla,
+// queda lo que había.
 func (s *Store) SaveOpenVPN(v OpenVPN, secrets map[string]string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prev, prevErr := os.ReadFile(s.openVPNSecretsPath())
+	old, err := s.readOpenVPN()
+	if err != nil {
+		return err // sin poder leer lo guardado no se pisa (se perderían los secretos)
+	}
+	f := openVPNFile{OpenVPN: v, Secrets: old.Secrets}
 	if secrets != nil {
 		plain, err := json.Marshal(secrets)
 		if err != nil {
@@ -101,41 +138,38 @@ func (s *Store) SaveOpenVPN(v OpenVPN, secrets map[string]string) error {
 		if _, err := rand.Read(nonce); err != nil {
 			return err
 		}
-		if err := writeAtomic(s.openVPNSecretsPath(), g.Seal(nonce, nonce, plain, openVPNAAD)); err != nil {
-			return err
-		}
+		f.Secrets = g.Seal(nonce, nonce, plain, openVPNAAD)
 	}
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err == nil {
-		err = writeAtomic(s.openVPNPath(), b)
+	b, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return err
 	}
-	if err != nil && secrets != nil { // vuelven los secretos de antes (la clave del keyring es la misma)
-		if prevErr == nil {
-			writeAtomic(s.openVPNSecretsPath(), prev)
-		} else if errors.Is(prevErr, os.ErrNotExist) {
-			os.Remove(s.openVPNSecretsPath())
-		}
+	if err := writeAtomic(s.openVPNPath(), b); err != nil {
+		return err
 	}
-	return err
+	os.Remove(s.openVPNLegacySecretsPath()) // ya están en openvpn.json
+	return nil
 }
 
-// DeleteOpenVPN borra la VPN OpenVPN y sus secretos. Primero la configuración: si eso falla, queda
-// todo como estaba (y se puede seguir usando). Los secretos que no se puedan borrar después no los
-// usa nadie (el próximo guardado los reemplaza).
+// DeleteOpenVPN borra la VPN OpenVPN con sus secretos (están en el mismo archivo, así que se van
+// juntos). Si falla, queda todo como estaba. La clave del keyring se borra después: si quedara, no
+// descifra nada.
 func (s *Store) DeleteOpenVPN() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := os.Remove(s.openVPNPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.Remove(s.openVPNSecretsPath()); err == nil || errors.Is(err, os.ErrNotExist) {
-		deleteSecret(keyringService, openVPNKeyID)
+	// El archivo aparte de versiones de prueba anteriores (si quedó porque nunca se volvió a guardar).
+	if err := os.Remove(s.openVPNLegacySecretsPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
+	deleteSecret(keyringService, openVPNKeyID)
 	return nil
 }
 
-// openVPNKey lee la clave de openvpn.secrets del keyring. Con create, si no hay una (o no sirve)
-// la crea: se reusa la que hay para que un archivo ya escrito no quede con otra clave.
+// openVPNKey lee la clave de los secretos del keyring. Con create, si no hay una (o no sirve) la
+// crea: se reusa la que hay para que lo ya cifrado no quede con otra clave.
 func openVPNKey(create bool) ([]byte, error) {
 	v, err := secretGet(keyringService, openVPNKeyID)
 	if err == nil {
@@ -164,4 +198,54 @@ func writeAtomic(path string, b []byte) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// ---------- VPN activada ----------
+
+// Las VPN que puede haber activadas (los mismos valores que vpn.KindWireGuard y vpn.KindOpenVPN).
+const (
+	activeWireGuard = "wireguard"
+	activeOpenVPN   = "openvpn"
+)
+
+func (s *Store) activeVPNPath() string { return filepath.Join(s.dir, "vpn-active") }
+
+// ActiveVPN dice qué VPN está activada ("wireguard", "openvpn" o "" si ninguna): un solo archivo,
+// vpn-active, así elegir una es una sola escritura. Si no está (osat de antes), sale de los
+// Enabled de cada VPN. Si no se puede leer, devuelve el error: no es lo mismo que ninguna (con la
+// VPN activada, las conexiones no tienen que salir directo).
+func (s *Store) ActiveVPN() (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	b, err := os.ReadFile(s.activeVPNPath())
+	if err == nil {
+		switch k := string(b); k {
+		case "", activeWireGuard, activeOpenVPN:
+			return k, nil
+		default:
+			return "", errors.New("vpn-active: " + k)
+		}
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	var wg VPN
+	if b, err := os.ReadFile(s.vpnPath()); err == nil && json.Unmarshal(b, &wg) == nil && wg.Enabled {
+		return activeWireGuard, nil
+	}
+	ov, err := s.readOpenVPN()
+	if err != nil {
+		return "", err
+	}
+	if ov.Enabled {
+		return activeOpenVPN, nil
+	}
+	return "", nil
+}
+
+// SetActiveVPN guarda qué VPN está activada (ver ActiveVPN).
+func (s *Store) SetActiveVPN(kind string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return writeAtomic(s.activeVPNPath(), []byte(kind))
 }

@@ -61,11 +61,14 @@ paquete):
      reenvíos).
    - `internal/reliabletransport`: solo se confirma (ACK) un paquete que se
      guarda; los reenvíos de paquetes que ya están o ya se entregaron no ocupan
-     lugar; con la ventana de envío llena se espera en vez de perder el paquete;
-     las esperas se cortan al cerrar.
+     lugar; con la cola llena entra igual el siguiente de la secuencia (los que
+     están ya se confirmaron); con la ventana de envío llena se espera en vez de
+     perder el paquete; cada transmisión es una copia del paquete (con sus ACK
+     y su ID de replay); las esperas se cortan al cerrar.
    - `internal/packetmuxer`: opciones nuevas `ServerAlive` (un paquete del
      servidor autenticado) y `ServerSoftReset` (el servidor de la sesión pide
-     renegociar).
+     renegociar); con `tls-auth`/`tls-crypt`, un paquete de control repetido
+     (mismo ID de replay) no cuenta.
 6. `pkg/tunnel`: si `StartTUN` falla, se cierra la conexión.
 7. `pkg/config` (el lector de `.ovpn` de minivpn, que osat no usa): `stat` con
    error, argumentos separados por tabulaciones, `cert`/`key` ausentes,

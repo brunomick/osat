@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -9,9 +10,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -107,14 +110,14 @@ func TestOpenVPNSettingsFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Active != vpn.KindOpenVPN || info.Status.Kind != vpn.KindOpenVPN || a.store.VPN().Enabled || !a.store.OpenVPN().Enabled {
+	if k, _ := a.store.ActiveVPN(); info.Active != vpn.KindOpenVPN || info.Status.Kind != vpn.KindOpenVPN || k != vpn.KindOpenVPN {
 		t.Errorf("OpenVPN activa: %+v", info)
 	}
 	info, err = a.VpnSetActive(vpn.KindWireGuard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Active != vpn.KindWireGuard || info.Status.Kind != vpn.KindWireGuard || !a.store.VPN().Enabled || a.store.OpenVPN().Enabled {
+	if k, _ := a.store.ActiveVPN(); info.Active != vpn.KindWireGuard || info.Status.Kind != vpn.KindWireGuard || k != vpn.KindWireGuard {
 		t.Errorf("WireGuard activa: %+v", info)
 	}
 	// Borrar la que no está activada no apaga la otra.
@@ -127,7 +130,7 @@ func TestOpenVPNSettingsFlow(t *testing.T) {
 	if _, err := a.VpnSetActive("ipsec"); err == nil {
 		t.Error("un tipo desconocido no dio error")
 	}
-	if info, err = a.VpnSetActive(""); err != nil || info.Active != "" || info.Status.State != vpn.StateOff || a.store.VPN().Enabled {
+	if info, err = a.VpnSetActive(""); err != nil || info.Active != "" || info.Status.State != vpn.StateOff {
 		t.Errorf("apagada: %+v, %v", info, err)
 	}
 }
@@ -151,6 +154,9 @@ func TestOpenVPNPasswordOtherServer(t *testing.T) {
 	other := strings.Replace(conf, "127.0.0.1", "127.0.0.2", 1)
 	if _, err := a.OpenVpnSave(other, files, "ana", ""); err == nil {
 		t.Fatal("otro servidor: se reusó la contraseña")
+	}
+	if _, err := a.OpenVpnSave(conf+"verify-x509-name otro name\n", files, "ana", ""); err == nil {
+		t.Fatal("otro verify-x509-name: se reusó la contraseña")
 	}
 	otherFiles := testOpenVPNFiles(t) // otra CA, mismo remote
 	if _, err := a.OpenVpnSave(conf, otherFiles, "ana", ""); err == nil {
@@ -180,9 +186,16 @@ func TestVpnSelectionFailure(t *testing.T) {
 	if _, err := a.VpnSetActive(vpn.KindOpenVPN); err != nil {
 		t.Fatal(err)
 	}
-	// openvpn.json no se puede reescribir (el temporal es una carpeta): WireGuard se guardó activada
-	// y se deshace.
-	tmp := filepath.Join(a.store.Dir(), "openvpn.json.tmp")
+	active := func() string {
+		k, err := a.store.ActiveVPN()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	// No se puede guardar cuál está activada (el temporal de vpn-active es una carpeta): sigue
+	// OpenVPN, guardada y andando.
+	tmp := filepath.Join(a.store.Dir(), "vpn-active.tmp")
 	if err := os.MkdirAll(filepath.Join(tmp, "x"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +203,7 @@ func TestVpnSelectionFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("no dio error")
 	}
-	if a.store.VPN().Enabled || !a.store.OpenVPN().Enabled || info.Active != vpn.KindOpenVPN || vpn.Current().Kind != vpn.KindOpenVPN {
+	if active() != vpn.KindOpenVPN || info.Active != vpn.KindOpenVPN || vpn.Current().Kind != vpn.KindOpenVPN {
 		t.Errorf("después del error: %+v", info)
 	}
 	if _, err := a.VpnSetActive(""); err == nil || !vpn.Enabled() {
@@ -198,22 +211,68 @@ func TestVpnSelectionFailure(t *testing.T) {
 	}
 	os.RemoveAll(tmp)
 
-	// openvpn.json no se puede borrar (es una carpeta con algo adentro): OpenVPN sigue activada.
-	cfg := filepath.Join(a.store.Dir(), "openvpn.json")
-	b, _ := os.ReadFile(cfg)
-	os.Remove(cfg)
-	os.MkdirAll(filepath.Join(cfg, "x"), 0o700)
-	if _, err := a.OpenVpnDelete(); err == nil || !vpn.Enabled() {
+	// openvpn.json no se puede borrar (pero se puede leer): OpenVPN sigue guardada, activada y andando.
+	unblock := blockDelete(t, filepath.Join(a.store.Dir(), "openvpn.json"))
+	info, err = a.OpenVpnDelete()
+	if err == nil || !vpn.Enabled() || vpn.Current().Kind != vpn.KindOpenVPN {
 		t.Errorf("borrar sin poder: err = %v, activada %v", err, vpn.Enabled())
 	}
-	os.RemoveAll(cfg)
-	os.WriteFile(cfg, b, 0o600)
-	if _, err := a.OpenVpnDelete(); err != nil || vpn.Enabled() {
+	// Lo que se muestra es OpenVPN activada, y una conexión no local va por el túnel (sin sesión con
+	// el servidor: ErrDown), no directo.
+	if !info.OpenVPN.Configured || info.Active != vpn.KindOpenVPN || info.Status.Kind != vpn.KindOpenVPN {
+		t.Errorf("lo que se muestra: %+v", info)
+	}
+	if _, err := vpn.Dial(context.Background(), "tcp", "192.0.2.1:80"); !errors.Is(err, vpn.ErrDown) {
+		t.Errorf("Dial = %v, quería ErrDown", err)
+	}
+	if cfg, err := a.openVPNConfig(); err != nil || cfg.Key == "" || active() != vpn.KindOpenVPN {
+		t.Errorf("después de no poder borrar: %v, %q", err, active())
+	}
+	unblock()
+	if _, err := a.OpenVpnDelete(); err != nil || vpn.Enabled() || active() != "" {
 		t.Errorf("borrar: err = %v, activada %v", err, vpn.Enabled())
 	}
-	if _, err := os.Stat(filepath.Join(a.store.Dir(), "openvpn.secrets")); !os.IsNotExist(err) {
-		t.Errorf("quedaron los secretos: %v", err)
+	if _, err := os.Stat(filepath.Join(a.store.Dir(), "openvpn.json")); !os.IsNotExist(err) {
+		t.Errorf("quedó openvpn.json: %v", err)
 	}
+}
+
+// Si no se puede leer qué VPN está activada, al abrir osat queda activada y en error: nada sale
+// directo hasta que se elija en Ajustes.
+func TestVpnAutoStartUnreadable(t *testing.T) {
+	a := newExportApp(t)
+	defer vpn.Stop()
+	if err := os.Mkdir(filepath.Join(a.store.Dir(), "vpn-active"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a.vpnAutoStart()
+	if !vpn.Enabled() || vpn.Current().State != vpn.StateError {
+		t.Fatalf("estado = %+v", vpn.Current())
+	}
+	if _, err := vpn.Dial(context.Background(), "tcp", "192.0.2.1:80"); !errors.Is(err, vpn.ErrDown) {
+		t.Errorf("Dial = %v, quería ErrDown", err)
+	}
+}
+
+// blockDelete hace que el archivo path no se pueda borrar (sí leer) hasta llamar a lo que devuelve:
+// en Windows, teniéndolo abierto; en el resto, con su carpeta de solo lectura.
+func blockDelete(t *testing.T, path string) func() {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return func() { f.Close() }
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("como root los permisos no impiden borrar")
+	}
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	return func() { os.Chmod(dir, 0o700) }
 }
 
 // Los archivos elegidos en el selector se devuelven por nombre (sin la carpeta); uno enorme no se lee.

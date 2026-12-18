@@ -33,3 +33,23 @@ func TestOsatMaybeInsertIncomingDuplicates(t *testing.T) {
 		t.Fatalf("old packet: queue %d", len(r.incomingPackets))
 	}
 }
+
+// With the queue full of packets after a gap (all of them already ACKed), the missing packet still
+// gets in, and the sequence moves on.
+func TestOsatMaybeInsertIncomingFullQueue(t *testing.T) {
+	r := newReliableReceiver(model.NewTestLogger(), make(chan incomingPacketSeen, 100))
+	for id := model.PacketID(2); id < 2+RELIABLE_RECV_BUFFER_SIZE; id++ {
+		if !r.MaybeInsertIncoming(&model.Packet{ID: id}) {
+			t.Fatalf("packet %d not inserted", id)
+		}
+	}
+	if r.MaybeInsertIncoming(&model.Packet{ID: 2 + RELIABLE_RECV_BUFFER_SIZE}) {
+		t.Fatal("full queue: a later packet got in")
+	}
+	if !r.MaybeInsertIncoming(&model.Packet{ID: 1}) {
+		t.Fatal("full queue: the next packet in sequence did not get in")
+	}
+	if got := r.NextIncomingSequence(); len(got) != RELIABLE_RECV_BUFFER_SIZE+1 {
+		t.Fatalf("passed up %d packets, want %d", len(got), RELIABLE_RECV_BUFFER_SIZE+1)
+	}
+}

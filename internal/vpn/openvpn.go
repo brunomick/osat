@@ -514,11 +514,13 @@ func ovpnPKCS12(b64 string) (ca, cert, key string, err error) {
 	enc := func(typ string, b []byte) string {
 		return strings.TrimSpace(string(pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: b})))
 	}
-	var cs []string
+	cs := []string{enc("CERTIFICATE", crt.Raw)}
 	for _, c := range cas {
 		cs = append(cs, enc("CERTIFICATE", c.Raw))
 	}
-	return strings.Join(cs, "\n"), enc("CERTIFICATE", crt.Raw), enc("PRIVATE KEY", der), nil
+	// Los demás certificados del .p12 van en la cadena que presenta el cliente (los intermedios) y,
+	// si el .ovpn no trae <ca>, son la CA: como en OpenVPN.
+	return strings.Join(cs[1:], "\n"), strings.Join(cs, "\n"), enc("PRIVATE KEY", der), nil
 }
 
 // ExpandOpenVPNPKCS12 cambia el bloque <pkcs12> del .ovpn por los bloques <ca>, <cert> y <key> que salen
@@ -609,14 +611,17 @@ func (c OpenVPNConfig) verifyServer(der []byte) error {
 var ovpnSubjectNames = map[string]string{
 	"2.5.4.3": "CN", "2.5.4.4": "SN", "2.5.4.5": "serialNumber", "2.5.4.6": "C", "2.5.4.7": "L",
 	"2.5.4.8": "ST", "2.5.4.9": "street", "2.5.4.10": "O", "2.5.4.11": "OU", "2.5.4.12": "title",
-	"2.5.4.17": "postalCode", "2.5.4.41": "name", "2.5.4.42": "GN", "2.5.4.43": "initials",
+	"2.5.4.15": "businessCategory", "2.5.4.17": "postalCode", "2.5.4.41": "name", "2.5.4.42": "GN", "2.5.4.43": "initials",
 	"2.5.4.44": "generationQualifier", "2.5.4.46": "dnQualifier", "2.5.4.65": "pseudonym",
 	"2.5.4.97": "organizationIdentifier", "1.2.840.113549.1.9.1": "emailAddress",
 	"0.9.2342.19200300.100.1.1": "UID", "0.9.2342.19200300.100.1.25": "DC",
+	"1.3.6.1.4.1.311.60.2.1.1": "jurisdictionL", "1.3.6.1.4.1.311.60.2.1.2": "jurisdictionST",
+	"1.3.6.1.4.1.311.60.2.1.3": "jurisdictionC",
 }
 
 // ovpnSubject escribe el sujeto del certificado como OpenVPN para verify-x509-name (X509_NAME_print_ex
-// con XN_FLAG_SEP_CPLUS_SPC | XN_FLAG_FN_SN): "C=AR, ST=…, CN=…", en el orden del certificado.
+// con XN_FLAG_SEP_CPLUS_SPC | XN_FLAG_FN_SN): "C=AR, ST=…, CN=…", en el orden del certificado y sin
+// escapar las comas de los valores (OpenVPN 2.7 escribe "O=Example, Inc.").
 func ovpnSubject(cert *x509.Certificate) string {
 	var seq pkix.RDNSequence
 	if _, err := asn1.Unmarshal(cert.RawSubject, &seq); err != nil {
@@ -656,8 +661,19 @@ func InlineOpenVPNFiles(text string, files map[string]string) (string, error) {
 		}
 		byName[k] = content
 	}
+	// Se cuenta todo lo que va al resultado antes de agregarlo (también los bloques que ya traía y
+	// el mismo archivo nombrado muchas veces).
 	size := 0
 	var out []string
+	add := func(lines ...string) error {
+		for _, l := range lines {
+			if size += len(l) + 1; size > ovpnMaxSize {
+				return i18n.Err("vpn.ovpnTooBig", ovpnMaxSize>>20)
+			}
+		}
+		out = append(out, lines...)
+		return nil
+	}
 	tag := ""
 	for _, raw := range strings.Split(text, "\n") {
 		l := strings.TrimSpace(raw)
@@ -665,32 +681,36 @@ func InlineOpenVPNFiles(text string, files map[string]string) (string, error) {
 			if l == "</"+tag+">" {
 				tag = ""
 			}
-			out = append(out, raw)
+			if err := add(raw); err != nil {
+				return "", err
+			}
 			continue
 		}
 		if t, ok := ovpnOpenTag(l); ok {
 			tag = t
-			out = append(out, raw)
+			if err := add(raw); err != nil {
+				return "", err
+			}
 			continue
 		}
 		f := ovpnFields(l)
 		if len(f) >= 2 {
 			k := strings.ToLower(strings.TrimPrefix(f[0], "--"))
 			if content, ok := byName[strings.ToLower(baseName(f[1]))]; ok && ovpnFileOptions[k] && f[1] != "[inline]" {
-				if size += len(content); size > ovpnMaxSize { // el mismo archivo nombrado muchas veces
-					return "", i18n.Err("vpn.ovpnTooBig", ovpnMaxSize>>20)
-				}
 				if k == "tls-auth" && len(f) >= 3 {
-					out = append(out, "key-direction "+f[2])
+					if err := add("key-direction " + f[2]); err != nil {
+						return "", err
+					}
 				}
-				out = append(out, "<"+k+">", strings.TrimSpace(strings.ReplaceAll(content, "\r\n", "\n")), "</"+k+">")
+				if err := add("<"+k+">", strings.TrimSpace(strings.ReplaceAll(content, "\r\n", "\n")), "</"+k+">"); err != nil {
+					return "", err
+				}
 				continue
 			}
 		}
-		if size += len(raw) + 1; size > ovpnMaxSize {
-			return "", i18n.Err("vpn.ovpnTooBig", ovpnMaxSize>>20)
+		if err := add(raw); err != nil {
+			return "", err
 		}
-		out = append(out, raw)
 	}
 	return strings.Join(out, "\n"), nil
 }

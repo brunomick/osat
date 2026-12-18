@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,11 +87,9 @@ func TestOpenVPNSaveLoadDelete(t *testing.T) {
 	if err != nil || got["key"] != big || got["password"] != "secreta" {
 		t.Fatalf("secretos = %v, %v", got, err)
 	}
-	for _, p := range []string{s.openVPNPath(), s.openVPNSecretsPath()} {
-		b, _ := os.ReadFile(p)
-		if strings.Contains(string(b), "CLAVE") || strings.Contains(string(b), "secreta") {
-			t.Errorf("un secreto quedó sin cifrar en %s", p)
-		}
+	b, _ := os.ReadFile(s.openVPNPath())
+	if strings.Contains(string(b), "CLAVE") || strings.Contains(string(b), "secreta") || !strings.Contains(string(b), `"secrets"`) {
+		t.Errorf("openvpn.json:\n%s", b)
 	}
 	// Guardar sin secretos los conserva; con secretos, se reemplazan (con la misma clave del keyring).
 	k1, _ := secretGet(keyringService, openVPNKeyID)
@@ -122,5 +121,67 @@ func TestOpenVPNSaveLoadDelete(t *testing.T) {
 	}
 	if sec, err := s.OpenVPNSecrets(); err != nil || len(sec) != 0 {
 		t.Errorf("secretos después de borrar: %v, %v", sec, err)
+	}
+}
+
+// Los secretos de versiones de prueba anteriores (en openvpn.secrets, aparte) se leen y pasan a
+// openvpn.json al guardar.
+func TestOpenVPNLegacySecrets(t *testing.T) {
+	keyring.MockInit()
+	s := newTestStore(t)
+	if err := s.SaveOpenVPN(OpenVPN{Conf: "remote a", Enabled: true}, map[string]string{"key": "k"}); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := s.readOpenVPN()
+	os.WriteFile(s.openVPNLegacySecretsPath(), f.Secrets, 0o600)
+	f.Secrets = nil
+	b, _ := json.Marshal(f)
+	os.WriteFile(s.openVPNPath(), b, 0o600)
+	if sec, err := s.OpenVPNSecrets(); err != nil || sec["key"] != "k" {
+		t.Fatalf("secretos aparte: %v, %v", sec, err)
+	}
+	if err := s.SaveOpenVPN(OpenVPN{Conf: "remote a"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.openVPNLegacySecretsPath()); !os.IsNotExist(err) {
+		t.Errorf("quedó openvpn.secrets: %v", err)
+	}
+	if sec, err := s.OpenVPNSecrets(); err != nil || sec["key"] != "k" {
+		t.Fatalf("después de guardar: %v, %v", sec, err)
+	}
+}
+
+// Qué VPN está activada: un solo archivo. Sin él, sale de los Enabled de antes; si no se puede leer,
+// es un error (no "ninguna").
+func TestActiveVPN(t *testing.T) {
+	keyring.MockInit()
+	s := newTestStore(t)
+	if k, err := s.ActiveVPN(); k != "" || err != nil {
+		t.Fatalf("sin nada: %q, %v", k, err)
+	}
+	s.SaveOpenVPN(OpenVPN{Conf: "remote a", Enabled: true}, nil)
+	if k, err := s.ActiveVPN(); k != "openvpn" || err != nil {
+		t.Fatalf("Enabled de antes: %q, %v", k, err)
+	}
+	s.SaveVPN(VPN{Conf: "[Interface]", Enabled: true}, "")
+	if k, _ := s.ActiveVPN(); k != "wireguard" {
+		t.Fatalf("las dos con Enabled: %q", k)
+	}
+	for _, k := range []string{"openvpn", "", "wireguard"} {
+		if err := s.SetActiveVPN(k); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.ActiveVPN(); got != k || err != nil {
+			t.Fatalf("SetActiveVPN(%q): %q, %v", k, got, err)
+		}
+	}
+	os.WriteFile(s.activeVPNPath(), []byte("ipsec"), 0o600)
+	if _, err := s.ActiveVPN(); err == nil {
+		t.Error("un valor raro no dio error")
+	}
+	os.Remove(s.activeVPNPath())
+	os.Mkdir(s.activeVPNPath(), 0o700) // no se puede leer
+	if _, err := s.ActiveVPN(); err == nil {
+		t.Error("sin poder leerlo no dio error")
 	}
 }

@@ -21,6 +21,8 @@ import (
 
 	"github.com/ooni/minivpn/pkg/config"
 	"software.sslmate.com/src/go-pkcs12"
+
+	"osat/internal/i18n"
 )
 
 // testPKI arma una CA y un certificado de cliente firmado por ella (PEM).
@@ -234,7 +236,6 @@ func TestParseOpenVPNErrors(t *testing.T) {
 		"[inline] sin bloque":  r + pki + "tls-crypt [inline]\n",
 		"verify-x509-name":     r + pki + "verify-x509-name servidor cn\n",
 		"línea de 2 MiB":       r + pki + "# " + strings.Repeat("x", 2<<20) + "\n",
-		"tls-auth con SHA256":  "auth SHA256\n" + r + pki + "<tls-auth>\n" + ta + "\n</tls-auth>\n",
 		"clave estática corta": r + pki + "<tls-crypt>\n" + ovpnStaticBegin + "\nabcd\n" + ovpnStaticEnd + "\n</tls-crypt>\n",
 		"tls-crypt-v2 corta":   r + pki + "<tls-crypt-v2>\n" + ovpnCryptV2Begin + "\nAAAA\n" + ovpnCryptV2End + "\n</tls-crypt-v2>\n",
 		"connection":           r + pki + "<connection>\nremote otro 1194\n</connection>\n",
@@ -244,6 +245,11 @@ func TestParseOpenVPNErrors(t *testing.T) {
 		if _, err := ParseOpenVPN(conf, "", ""); err == nil {
 			t.Errorf("%s: no dio error", name)
 		}
+	}
+	// tls-auth con otro digest: llega a esa validación (con key-direction 1, que también se exige).
+	_, err := ParseOpenVPN("auth SHA256\nkey-direction 1\n"+r+pki+"<tls-auth>\n"+ta+"\n</tls-auth>\n", "", "")
+	if want := i18n.Err("vpn.ovpnTLSAuthDigest", "SHA256"); err == nil || err.Error() != want.Error() {
+		t.Errorf("tls-auth con SHA256: err = %v, quería %v", err, want)
 	}
 	// tls-crypt y tls-crypt-v2 válidas.
 	for _, conf := range []string{
@@ -308,6 +314,12 @@ func TestInlineOpenVPNFiles(t *testing.T) {
 	if _, err := InlineOpenVPNFiles(big, map[string]string{"ca.crt": strings.Repeat("x", 512<<10)}); err == nil {
 		t.Error("demasiado grande: no dio error")
 	}
+	// Ni con bloques que ya trae el .ovpn (un <dh> que después se ignora).
+	line := strings.Repeat("x", 900<<10)
+	dh := "remote vpn.example.com\n<dh>\n" + strings.Repeat(line+"\n", 5) + "</dh>\n"
+	if _, err := InlineOpenVPNFiles(dh, nil); err == nil {
+		t.Error("bloques grandes: no dio error")
+	}
 }
 
 // proto udp6, tcp4-client…: la familia de IP sigue hasta la conexión con el servidor.
@@ -352,6 +364,25 @@ func testServerCert(t *testing.T, rdns ...[2]string) []byte {
 		t.Fatal(err)
 	}
 	return der
+}
+
+// El sujeto se escribe como OpenVPN: testdata/subject-openvpn27.crt (de una CA de prueba) con lo que
+// imprimió OpenVPN 2.7 al validarlo (VERIFY OK): coma sin escapar en el valor, businessCategory y un
+// RDN con dos atributos.
+func TestOvpnSubjectLikeOpenVPN(t *testing.T) {
+	b, err := os.ReadFile("testdata/subject-openvpn27.crt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blk, _ := pem.Decode(b)
+	cert, err := x509.ParseCertificate(blk.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "C=AR, O=Example, Inc., businessCategory=Private Organization, serialNumber=7 + CN=esc"
+	if got := ovpnSubject(cert); got != want {
+		t.Errorf("ovpnSubject = %q\nOpenVPN:       %q", got, want)
+	}
 }
 
 // verify-x509-name: el servidor tiene que ser el que dice el .ovpn (si no, no recibe la contraseña).
@@ -708,8 +739,13 @@ func TestOpenVPNPKCS12(t *testing.T) {
 	if err != nil || c.CA != strings.TrimSpace(otherCA) {
 		t.Errorf("CA del .ovpn: %v", err)
 	}
+	// Los demás certificados del .p12 siguen en la cadena del cliente (los intermedios que el servidor
+	// puede necesitar), aunque la CA sea otra.
+	if n := strings.Count(c.Cert, "BEGIN CERTIFICATE"); n != 2 {
+		t.Errorf("cadena del cliente con %d certificados, quería 2", n)
+	}
 	full, err := ExpandOpenVPNPKCS12("remote vpn.example.com\n<ca>\n" + otherCA + "</ca>\n<pkcs12>\n" + p12 + "\n</pkcs12>\n")
-	if err != nil || strings.Count(full, "<ca>") != 1 {
+	if err != nil || strings.Count(full, "<ca>") != 1 || strings.Count(full, "BEGIN CERTIFICATE") != 3 {
 		t.Errorf("expandir con <ca>: %v\n%s", err, full)
 	}
 	// Con contraseña, o roto, avisa.

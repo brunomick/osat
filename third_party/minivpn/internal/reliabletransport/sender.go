@@ -86,24 +86,28 @@ func (ws *workersState) blockOnTryingToSend(sender *reliableSender, ticker *time
 		for _, p := range scheduledNow {
 			p.ScheduleForRetransmission(now)
 
+			// each transmission is a copy of its own: the muxer may still be serializing the last
+			// one while this one changes
+			pkt := *p.packet
+
 			// append any pending ACKs
-			p.packet.ACKs = sender.NextPacketIDsToACK()
+			pkt.ACKs = sender.NextPacketIDsToACK()
 
 			// each transmission takes a new replay packet ID (tls-auth, tls-crypt)
-			if err := ws.sessionManager.RefreshReplayPacketID(p.packet); err != nil {
+			if err := ws.sessionManager.RefreshReplayPacketID(&pkt); err != nil {
 				ws.logger.Warnf("moveDownWorker: tryToSend: %v", err)
 			}
 
 			// log and trace the packet
-			p.packet.Log(ws.logger, model.DirectionOutgoing)
+			pkt.Log(ws.logger, model.DirectionOutgoing)
 			ws.tracer.OnOutgoingPacket(
-				p.packet,
+				&pkt,
 				ws.sessionManager.NegotiationState(),
 				p.retries,
 			)
 
 			select {
-			case ws.dataOrControlToMuxer <- p.packet:
+			case ws.dataOrControlToMuxer <- &pkt:
 			case <-ws.workersManager.ShouldShutdown():
 				return
 			}

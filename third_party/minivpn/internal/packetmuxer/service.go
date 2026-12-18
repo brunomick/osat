@@ -83,6 +83,10 @@ type workersState struct {
 	// options are the OpenVPN options (for the ServerAlive and ServerSoftReset callbacks)
 	options *config.OpenVPNOptions
 
+	// controlReplay are the replay packet IDs (tls-auth, tls-crypt) of the server's control packets
+	// already seen: a replayed packet does not count for the callbacks.
+	controlReplay replayWindow
+
 	// hardReset is the channel posted to force a hard reset.
 	hardReset <-chan any
 
@@ -227,9 +231,11 @@ func (ws *workersState) handleRawPacket(rawPacket []byte) error {
 		return nil // keep running
 	}
 
-	// a control packet of the current session (it passed tls-auth or tls-crypt, if used)
+	// a control packet of the current session (it passed tls-auth or tls-crypt, if used), not a
+	// replay of one
 	if packet.IsControl() && ws.options != nil &&
-		bytes.Equal(packet.LocalSessionID[:], ws.sessionManager.RemoteSessionID()) {
+		bytes.Equal(packet.LocalSessionID[:], ws.sessionManager.RemoteSessionID()) &&
+		(ws.sessionManager.PacketAuth().Mode == wire.ControlSecurityModeNone || ws.controlReplay.accept(packet.ReplayPacketID)) {
 		if ws.options.ServerAlive != nil {
 			ws.options.ServerAlive()
 		}
@@ -333,4 +339,38 @@ func (ws *workersState) serializeAndEmit(packet *model.Packet) error {
 
 	packet.Log(ws.logger, model.DirectionOutgoing)
 	return nil
+}
+
+// replayWindowSize is how far behind the highest replay packet ID seen a packet may arrive.
+const replayWindowSize = 64
+
+// replayWindow accepts each replay packet ID once (like the data channel's).
+type replayWindow struct {
+	top  model.PacketID
+	seen uint64 // bit i: top-i was seen
+}
+
+// accept says whether id is new, and records it.
+func (w *replayWindow) accept(id model.PacketID) bool {
+	switch {
+	case id == 0:
+		return false
+	case id > w.top:
+		if shift := id - w.top; shift >= replayWindowSize {
+			w.seen = 0
+		} else {
+			w.seen <<= shift
+		}
+		w.seen |= 1
+		w.top = id
+		return true
+	case w.top-id >= replayWindowSize:
+		return false
+	}
+	bit := uint64(1) << (w.top - id)
+	if w.seen&bit != 0 {
+		return false
+	}
+	w.seen |= bit
+	return true
 }

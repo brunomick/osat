@@ -167,8 +167,10 @@ func (r *reliableReceiver) MaybeInsertIncoming(p *model.Packet) bool {
 		}
 	}
 
-	// we drop if at capacity, by default double the size of the outgoing buffer
-	if len(r.incomingPackets) >= RELIABLE_RECV_BUFFER_SIZE {
+	// we drop if at capacity, by default double the size of the outgoing buffer; but not the next
+	// packet in sequence: the ones we hold were already ACKed (we can't drop them), and without
+	// this one the sequence would never move on
+	if len(r.incomingPackets) >= RELIABLE_RECV_BUFFER_SIZE && p.ID != r.lastConsumed+1 {
 		r.logger.Warnf("dropping packet, buffer full with len %v", len(r.incomingPackets))
 		return false
 	}

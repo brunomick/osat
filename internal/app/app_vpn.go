@@ -53,12 +53,7 @@ func (a *App) vpnInfo() VpnInfo {
 		OpenVPN:   VpnConf{Configured: ov.Conf != "", Conf: ov.Conf, NeedsAuth: vpn.OpenVPNNeedsAuth(ov.Conf), Username: ov.Username},
 		Status:    vpn.Current(),
 	}
-	switch {
-	case wg.Enabled:
-		info.Active = vpn.KindWireGuard
-	case ov.Enabled:
-		info.Active = vpn.KindOpenVPN
-	}
+	info.Active, _ = a.store.ActiveVPN() // si no se puede leer, vpnAutoStart la dejó en error
 	if info.Active != "" && info.Status.State == vpn.StateOff {
 		// al abrir osat, antes de que vpnAutoStart la levante
 		info.Status.State, info.Status.Kind = vpn.StateConnecting, info.Active
@@ -92,8 +87,16 @@ func (a *App) openVPNConfig() (vpn.OpenVPNConfig, error) {
 func (a *App) vpnAutoStart() {
 	vpnMu.Lock()
 	defer vpnMu.Unlock()
-	switch {
-	case a.store.VPN().Enabled:
+	active, err := a.store.ActiveVPN()
+	if err != nil {
+		// No se sabe si había una activada: se deja activada y en error (nada sale directo) hasta
+		// que se elija en Ajustes.
+		slog.Warn("no se pudo leer qué VPN está activada", "err", err)
+		vpn.Fail("", i18n.Err("vpn.activeUnreadable", err))
+		return
+	}
+	switch active {
+	case vpn.KindWireGuard:
 		cfg, err := a.vpnConfig()
 		if err != nil {
 			slog.Warn("no se pudo leer la VPN guardada", "kind", vpn.KindWireGuard, "err", err)
@@ -101,7 +104,7 @@ func (a *App) vpnAutoStart() {
 			return
 		}
 		vpn.Start(cfg)
-	case a.store.OpenVPN().Enabled:
+	case vpn.KindOpenVPN:
 		cfg, err := a.openVPNConfig()
 		if err != nil {
 			slog.Warn("no se pudo leer la VPN guardada", "kind", vpn.KindOpenVPN, "err", err)
@@ -134,12 +137,12 @@ func (a *App) VpnSave(conf string) (VpnInfo, error) {
 	if err != nil {
 		return a.vpnInfo(), err
 	}
-	enabled := a.store.VPN().Enabled
-	if err := a.store.SaveVPN(store.VPN{Conf: vpn.StripPrivateKey(conf), Enabled: enabled}, key); err != nil {
+	active, _ := a.store.ActiveVPN()
+	if err := a.store.SaveVPN(store.VPN{Conf: vpn.StripPrivateKey(conf), Enabled: a.store.VPN().Enabled}, key); err != nil {
 		return a.vpnInfo(), i18n.Err("vpn.saveFailed", err)
 	}
 	slog.Info("VPN guardada", "kind", vpn.KindWireGuard, "server", cfg.Peers[0].Endpoint)
-	if enabled {
+	if active == vpn.KindWireGuard {
 		vpn.Start(cfg)
 	}
 	return a.vpnInfo(), nil
@@ -149,13 +152,23 @@ func (a *App) VpnSave(conf string) (VpnInfo, error) {
 func (a *App) VpnDelete() (VpnInfo, error) {
 	vpnMu.Lock()
 	defer vpnMu.Unlock()
-	if a.store.VPN().Enabled {
-		vpn.Stop()
-	}
 	if err := a.store.DeleteVPN(); err != nil {
 		return a.vpnInfo(), err
 	}
 	slog.Info("VPN borrada", "kind", vpn.KindWireGuard)
+	return a.deactivateDeleted(vpn.KindWireGuard)
+}
+
+// deactivateDeleted desactiva la VPN kind, que se acaba de borrar, si era la activada. Si no se
+// puede guardar, el túnel sigue (al abrir osat de nuevo queda en error: la configuración ya no está).
+func (a *App) deactivateDeleted(kind string) (VpnInfo, error) {
+	if active, err := a.store.ActiveVPN(); err != nil || active != kind {
+		return a.vpnInfo(), nil
+	}
+	if err := a.store.SetActiveVPN(""); err != nil {
+		return a.vpnInfo(), i18n.Err("vpn.saveFailed", err)
+	}
+	vpn.Stop()
 	return a.vpnInfo(), nil
 }
 
@@ -206,24 +219,27 @@ func (a *App) OpenVpnSave(conf string, files map[string]string, username, passwo
 	if cfg.NeedsAuth {
 		keep[ovpnPassword] = cfg.Password
 	}
+	active, _ := a.store.ActiveVPN()
+	// Enabled solo se conserva para el osat de antes de vpn-active (ver store.ActiveVPN).
 	v := store.OpenVPN{Conf: pub, Username: cfg.Username, Enabled: old.Enabled}
 	if err := a.store.SaveOpenVPN(v, keep); err != nil {
 		return a.vpnInfo(), i18n.Err("vpn.saveFailed", err)
 	}
 	slog.Info("VPN guardada", "kind", vpn.KindOpenVPN, "server", cfg.Remotes[0].String())
-	if old.Enabled {
+	if active == vpn.KindOpenVPN {
 		vpn.StartOpenVPN(cfg)
 	}
 	return a.vpnInfo(), nil
 }
 
 // sameOpenVPNServer dice si los dos .ovpn (con sus secretos) van al mismo servidor: los mismos
-// remote y la misma CA. La contraseña guardada solo se reusa así: la de un servidor no se le da a
-// otro que trae un .ovpn nuevo.
+// remote, la misma CA y el mismo verify-x509-name (a quién acepta TLS). La contraseña guardada solo
+// se reusa así: la de un servidor no se le da a otro que trae un .ovpn nuevo.
 func sameOpenVPNServer(a, b string) bool {
-	ca, errA := vpn.ParseOpenVPN(a, "-", "-") // usuario y contraseña de relleno: solo se miran el servidor y la CA
+	ca, errA := vpn.ParseOpenVPN(a, "-", "-") // usuario y contraseña de relleno: solo se mira a qué servidor va
 	cb, errB := vpn.ParseOpenVPN(b, "-", "-")
-	return errA == nil && errB == nil && slices.Equal(ca.Remotes, cb.Remotes) && ca.CA == cb.CA
+	return errA == nil && errB == nil && slices.Equal(ca.Remotes, cb.Remotes) && ca.CA == cb.CA &&
+		ca.VerifyName == cb.VerifyName && ca.VerifyType == cb.VerifyType
 }
 
 // OpenVpnDelete borra la VPN OpenVPN guardada (y la desactiva, si era la activada). Si no se puede
@@ -231,15 +247,11 @@ func sameOpenVPNServer(a, b string) bool {
 func (a *App) OpenVpnDelete() (VpnInfo, error) {
 	vpnMu.Lock()
 	defer vpnMu.Unlock()
-	wasActive := a.store.OpenVPN().Enabled
 	if err := a.store.DeleteOpenVPN(); err != nil {
 		return a.vpnInfo(), err
 	}
-	if wasActive {
-		vpn.Stop()
-	}
 	slog.Info("VPN borrada", "kind", vpn.KindOpenVPN)
-	return a.vpnInfo(), nil
+	return a.deactivateDeleted(vpn.KindOpenVPN)
 }
 
 // VpnSetActive activa la VPN kind (vpn.KindWireGuard o vpn.KindOpenVPN; la otra se apaga) o, con
@@ -267,7 +279,7 @@ func (a *App) VpnSetActive(kind string) (VpnInfo, error) {
 	default:
 		return a.vpnInfo(), i18n.Err("vpn.unknownKind", kind)
 	}
-	if err := a.saveVpnSelection(kind); err != nil {
+	if err := a.store.SetActiveVPN(kind); err != nil {
 		return a.vpnInfo(), i18n.Err("vpn.saveFailed", err) // sigue la VPN de antes, guardada y andando
 	}
 	var err error
@@ -277,44 +289,6 @@ func (a *App) VpnSetActive(kind string) (VpnInfo, error) {
 		vpn.Stop()
 	}
 	return a.vpnInfo(), err
-}
-
-// saveVpnSelection guarda que la VPN activada es kind ("" ninguna) como una sola decisión: primero
-// se activa la nueva y después se apaga la otra (nunca quedan las dos apagadas en el medio), y si
-// algo falla se deshace lo que se guardó.
-func (a *App) saveVpnSelection(kind string) error {
-	wg, ov := a.store.VPN(), a.store.OpenVPN()
-	type change struct {
-		on   bool
-		save func(on bool) error
-	}
-	var changes []change
-	if wg.Conf != "" && wg.Enabled != (kind == vpn.KindWireGuard) {
-		changes = append(changes, change{kind == vpn.KindWireGuard, func(on bool) error {
-			v := wg
-			v.Enabled = on
-			return a.store.SaveVPN(v, "")
-		}})
-	}
-	if ov.Conf != "" && ov.Enabled != (kind == vpn.KindOpenVPN) {
-		changes = append(changes, change{kind == vpn.KindOpenVPN, func(on bool) error {
-			v := ov
-			v.Enabled = on
-			return a.store.SaveOpenVPN(v, nil)
-		}})
-	}
-	if len(changes) == 2 && !changes[0].on {
-		changes[0], changes[1] = changes[1], changes[0] // la que se activa, primero
-	}
-	for i, c := range changes {
-		if err := c.save(c.on); err != nil {
-			for _, done := range changes[:i] {
-				done.save(!done.on)
-			}
-			return err
-		}
-	}
-	return nil
 }
 
 // vpnFileMax es el tamaño máximo de un archivo de VPN (configuración, certificado o clave).

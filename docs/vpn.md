@@ -115,20 +115,28 @@ IronRDP (opción del cliente del sistema apagada) el gateway sí va por la VPN.
 
 ## Guardado
 
-- WireGuard: `vpn.json` en la carpeta de datos, con el `.conf` sin `PrivateKey`
-  y si está activada. La clave privada, en el llavero del sistema (`osat` /
-  `vpn-private-key`).
+- WireGuard: `vpn.json` en la carpeta de datos, con el `.conf` sin `PrivateKey`.
+  La clave privada, en el llavero del sistema (`osat` / `vpn-private-key`).
 - OpenVPN: `openvpn.json`, con el `.ovpn` con los bloques `<key>`, `<tls-auth>`,
-  `<tls-crypt>` y `<tls-crypt-v2>` vacíos, el usuario y si está activada. Esos
-  bloques y la contraseña van en `openvpn.secrets`, cifrados con AES-256-GCM; la
-  clave, en el llavero (`osat` / `openvpn-secrets-key`). No van directo al
-  llavero porque el de Windows no guarda más de 2560 bytes por entrada.
+  `<tls-crypt>` y `<tls-crypt-v2>` vacíos y el usuario. Esos bloques y la
+  contraseña van en el mismo archivo (`secrets`), cifrados con AES-256-GCM, así
+  la configuración y sus secretos se guardan y se borran juntos, en una sola
+  escritura; la clave, en el llavero (`osat` / `openvpn-secrets-key`). No van
+  directo al llavero porque el de Windows no guarda más de 2560 bytes por
+  entrada.
   - Al guardar, un bloque vacío conserva lo guardado y uno que no está deja de
-    usarse; la contraseña vacía conserva la guardada.
+    usarse; la contraseña vacía conserva la guardada si el servidor es el mismo
+    (los `remote`, la CA y el `verify-x509-name`).
+  - Un `.p12` con más certificados: van en la cadena que presenta el cliente
+    (los intermedios) y, si el `.ovpn` no trae `<ca>`, son la CA.
   - minivpn lee las claves de `tls-auth`/`tls-crypt`/`tls-crypt-v2` solo de un
     archivo: van a uno temporal (solo para la cuenta) que se borra al terminar
     el handshake.
-- Se activa una sola: la que quedó activada se vuelve a activar al abrir osat.
+- Se activa una sola: cuál, en `vpn-active` (`wireguard`, `openvpn` o vacío),
+  así elegir es una sola escritura. La que quedó activada se vuelve a activar
+  al abrir osat; si `vpn-active` no se puede leer, la VPN queda activada y en
+  error (nada sale directo) hasta elegir en Ajustes. Sin `vpn-active` (osat de
+  antes) sale del `enabled` de `vpn.json`.
 
 ## Interfaz
 

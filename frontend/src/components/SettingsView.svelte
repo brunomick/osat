@@ -59,7 +59,9 @@
   let ovpnFiles: Record<string, string> = {}
   let vpnLoaded = false
   let savingVpn = false
-  let savingOvpn = false
+  // Mientras se guarda, se importa o se borra, el formulario de OpenVPN no cambia: lo que termine
+  // después no pisa lo que dejó otra operación.
+  let busyOvpn = false
   $: if ($vpn && !vpnLoaded) {
     vpnConf = $vpn.wireguard.conf
     ovpnConf = $vpn.openvpn.conf
@@ -97,7 +99,15 @@
     vpnConf = ''
   }
   async function saveOvpnConf() {
-    savingOvpn = true
+    if (busyOvpn) return
+    busyOvpn = true
+    try {
+      await saveOvpnNow()
+    } finally {
+      busyOvpn = false
+    }
+  }
+  async function saveOvpnNow() {
     if (await saveOpenVpn(ovpnConf, ovpnFiles, ovpnUser, ovpnPass)) {
       ovpnFiles = {}
       ovpnConf = $vpn?.openvpn.conf ?? ovpnConf
@@ -105,36 +115,48 @@
       ovpnPass = ''
       toast(tr('settings.vpnSaved'))
     }
-    savingOvpn = false
   }
   // Se eligen el .ovpn y los archivos que nombra (certificados, claves, el de usuario y contraseña). Sin .ovpn, los
-  // archivos van con el texto que ya está en el cuadro (por si faltaba alguno).
+  // archivos se suman a los ya importados, con el texto que ya está en el cuadro (por si faltaba alguno).
   async function importOvpnFiles() {
-    const files = await pickVpnFiles('openvpn')
-    const names = Object.keys(files)
-    if (!names.length) return
-    // El .ovpn es el perfil; un .conf, solo si no hay .ovpn (si no, es un archivo que el .ovpn nombra).
-    const ovpns = names.filter((n) => /\.ovpn$/i.test(n))
-    const confs = ovpns.length ? ovpns : names.filter((n) => /\.conf$/i.test(n))
-    if (confs.length > 1 || (!confs.length && !ovpnConf.trim())) {
-      toast(tr(confs.length > 1 ? 'settings.ovpnImportOne' : 'settings.ovpnImportNone'), 'error')
-      return
+    if (busyOvpn) return
+    busyOvpn = true
+    try {
+      const files = await pickVpnFiles('openvpn')
+      const names = Object.keys(files)
+      if (!names.length) return
+      // El .ovpn es el perfil; un .conf, solo si no hay .ovpn (si no, es un archivo que el .ovpn nombra).
+      const ovpns = names.filter((n) => /\.ovpn$/i.test(n))
+      const confs = ovpns.length ? ovpns : names.filter((n) => /\.conf$/i.test(n))
+      if (confs.length > 1 || (!confs.length && !ovpnConf.trim())) {
+        toast(tr(confs.length > 1 ? 'settings.ovpnImportOne' : 'settings.ovpnImportNone'), 'error')
+        return
+      }
+      if (confs.length) {
+        ovpnConf = files[confs[0]]
+        delete files[confs[0]]
+        ovpnFiles = files // otro perfil: los archivos de antes no son suyos
+      } else {
+        ovpnFiles = { ...ovpnFiles, ...files }
+      }
+      await saveOvpnNow()
+    } finally {
+      busyOvpn = false
     }
-    if (confs.length) {
-      ovpnConf = files[confs[0]]
-      delete files[confs[0]]
-    }
-    ovpnFiles = files
-    await saveOvpnConf()
   }
   async function removeOvpn() {
-    const ok = await confirmDialog({ title: tr('settings.ovpnDelete'), message: tr('settings.ovpnDeleteConfirm'), okText: tr('settings.ovpnDelete'), danger: true })
-    if (!ok) return
-    if (!(await deleteOpenVpn())) return
-    ovpnConf = ''
-    ovpnUser = ''
-    ovpnPass = ''
-    ovpnFiles = {}
+    if (busyOvpn) return
+    busyOvpn = true
+    try {
+      const ok = await confirmDialog({ title: tr('settings.ovpnDelete'), message: tr('settings.ovpnDeleteConfirm'), okText: tr('settings.ovpnDelete'), danger: true })
+      if (!ok || !(await deleteOpenVpn())) return
+      ovpnConf = ''
+      ovpnUser = ''
+      ovpnPass = ''
+      ovpnFiles = {}
+    } finally {
+      busyOvpn = false
+    }
   }
   $: if ($settingsSection === 'claude' && claudeCat) {
     settingsSection.set(null)
@@ -784,27 +806,29 @@
             autocomplete="off"
             aria-label={$t('settings.ovpnConf')}
             placeholder={$t('settings.ovpnConfPlaceholder')}
+            readonly={busyOvpn}
             bind:value={ovpnConf}
           />
           {#if ovpnNeedsAuth}
             <label class="row">
               <span>{$t('settings.defaultsUser')}</span>
-              <input bind:value={ovpnUser} autocomplete="off" spellcheck="false" />
+              <input bind:value={ovpnUser} readonly={busyOvpn} autocomplete="off" spellcheck="false" />
             </label>
             <label class="row">
               <span>{$t('settings.defaultsPassword')}</span>
               <input
                 type="password"
                 bind:value={ovpnPass}
+                readonly={busyOvpn}
                 autocomplete="new-password"
                 placeholder={$vpn?.openvpn.configured && $vpn.openvpn.needsAuth ? $t('form.secretSaved') : ''}
               />
             </label>
           {/if}
           <div class="pick">
-            <button class="primary" disabled={savingOvpn || !ovpnConf.trim()} on:click={() => saveOvpnConf()}>{$t('settings.vpnSave')}</button>
-            <button on:click={importOvpnFiles}>{$t('settings.ovpnImport')}</button>
-            <button class="danger" disabled={!$vpn?.openvpn.configured} on:click={removeOvpn}>{$t('settings.ovpnDelete')}</button>
+            <button class="primary" disabled={busyOvpn || !ovpnConf.trim()} on:click={() => saveOvpnConf()}>{$t('settings.vpnSave')}</button>
+            <button disabled={busyOvpn} on:click={importOvpnFiles}>{$t('settings.ovpnImport')}</button>
+            <button class="danger" disabled={busyOvpn || !$vpn?.openvpn.configured} on:click={removeOvpn}>{$t('settings.ovpnDelete')}</button>
           </div>
           <p class="muted small">{$t('settings.ovpnHelp')}</p>
         </fieldset>
