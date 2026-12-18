@@ -116,6 +116,8 @@ type certConfig struct {
 	ca   *x509.CertPool
 	// verify, if not nil, is an extra check of the server's leaf certificate (DER).
 	verify func(der []byte) error
+	// minVersion, if not zero, is the lowest TLS version accepted (tls-version-min).
+	minVersion uint16
 }
 
 // newCertConfigFromOptions is a constructor that returns a certConfig object initialized
@@ -140,6 +142,9 @@ func newCertConfigFromOptions(o *config.OpenVPNOptions) (*certConfig, error) {
 	}
 	if err == nil {
 		cfg.verify = o.VerifyServerCert
+		if o.TLSMinVersion == "1.3" {
+			cfg.minVersion = tls.VersionTLS13
+		}
 	}
 	return cfg, err
 }
@@ -217,7 +222,7 @@ func initTLS(cfg *certConfig) (*tls.Config, error) {
 		// disable DynamicRecordSizing to lower distinguishability.
 		DynamicRecordSizingDisabled: true,
 		// uTLS does not pick min/max version from the passed spec
-		MinVersion: tls.VersionTLS12,
+		MinVersion: max(tls.VersionTLS12, cfg.minVersion),
 		MaxVersion: tls.VersionTLS13,
 	} //#nosec G402
 
@@ -233,6 +238,14 @@ func tlsHandshake(tlsConn net.Conn, tlsConf *tls.Config) (net.Conn, error) {
 	}
 	if err := tlsClient.Handshake(); err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrBadTLSHandshake, err)
+	}
+	// With a minimum above TLS 1.2 (tls-version-min 1.3): the parroted ClientHello lists its own
+	// versions, so check what was negotiated.
+	if tlsConf.MinVersion > tls.VersionTLS12 {
+		c, ok := tlsClient.(interface{ ConnectionState() tls.ConnectionState })
+		if !ok || c.ConnectionState().Version < tlsConf.MinVersion {
+			return nil, fmt.Errorf("%w: TLS version below the minimum %#x", ErrBadTLSHandshake, tlsConf.MinVersion)
+		}
 	}
 	return tlsClient, nil
 }

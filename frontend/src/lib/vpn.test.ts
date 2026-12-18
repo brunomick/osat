@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { get } from 'svelte/store'
 import type { VpnInfo, VpnKind } from './api'
 
 // El backend y la interfaz se simulan: acá se prueba qué hace el botón de la VPN según lo que haya configurado.
@@ -79,9 +80,11 @@ describe('borrar OpenVPN', () => {
 
   it('si falla avisa y dice que no (el formulario no se vacía)', async () => {
     m.openVpnDelete.mockRejectedValueOnce('no se pudo borrar')
+    vpn.set(info(true, true))
     m.vpnGet.mockResolvedValueOnce(info(true, false))
     expect(await deleteOpenVpn()).toBe(false)
     expect(m.toast).toHaveBeenCalledWith('no se pudo borrar', 'error')
     expect(m.vpnGet).toHaveBeenCalled() // vuelve a leer el estado
+    expect(get(vpn)).toEqual(info(true, false))
   })
 })

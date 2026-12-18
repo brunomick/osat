@@ -97,9 +97,17 @@ func NewManager(config *config.Config) (*Manager, error) {
 	}
 	k.AddLocalKey(localKey)
 
-	// Need to load tls-auth from file
-	if len(config.OpenVPNOptions().TLSAuthPath) != 0 {
-		authData, err := os.ReadFile(config.OpenVPNOptions().TLSAuthPath)
+	// The tls-auth, tls-crypt or tls-crypt-v2 key comes from its file or, without one, from the
+	// options (osat passes it in memory: no copy of it on disk).
+	o := config.OpenVPNOptions()
+	keyData := func(path string, data []byte) ([]byte, error) {
+		if path != "" {
+			return os.ReadFile(path)
+		}
+		return data, nil
+	}
+	if o.TLSAuthPath != "" || len(o.TLSAuth) != 0 {
+		authData, err := keyData(o.TLSAuthPath, o.TLSAuth)
 		if err != nil {
 			return sessionManager, err
 		}
@@ -112,8 +120,8 @@ func NewManager(config *config.Config) (*Manager, error) {
 
 		// replay packet id starts at 1 but is offset here becuase the first packet is always a hard reset packet which is hardcoded to 1
 		sessionManager.localControlReplayPacketID = 2
-	} else if len(config.OpenVPNOptions().TLSCryptPath) != 0 {
-		authData, err := os.ReadFile(config.OpenVPNOptions().TLSCryptPath)
+	} else if o.TLSCryptPath != "" || len(o.TLSCrypt) != 0 {
+		authData, err := keyData(o.TLSCryptPath, o.TLSCrypt)
 		if err != nil {
 			return sessionManager, err
 		}
@@ -125,8 +133,8 @@ func NewManager(config *config.Config) (*Manager, error) {
 
 		// replay packet id starts at 1 but is offset here becuase the first packet is always a hard reset packet which is hardcoded to 1
 		sessionManager.localControlReplayPacketID = 2
-	} else if len(config.OpenVPNOptions().TLSCryptV2Path) != 0 {
-		authData, err := os.ReadFile(config.OpenVPNOptions().TLSCryptV2Path)
+	} else if o.TLSCryptV2Path != "" || len(o.TLSCryptV2) != 0 {
+		authData, err := keyData(o.TLSCryptV2Path, o.TLSCryptV2)
 		if err != nil {
 			return sessionManager, err
 		}

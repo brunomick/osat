@@ -139,9 +139,10 @@
         delete files[confs[0]]
         ovpnFiles = files // otro perfil: los archivos de antes no son suyos
       } else {
-        // Se suman a los de antes; uno con el mismo nombre (sin mirar mayúsculas, como el backend) reemplaza al anterior.
-        const lower = new Set(Object.keys(files).map((n) => n.toLowerCase()))
-        const kept = Object.fromEntries(Object.entries(ovpnFiles).filter(([n]) => !lower.has(n.toLowerCase())))
+        // Se suman a los de antes; uno con el mismo nombre (sin mirar mayúsculas A-Z, como el backend) reemplaza al anterior.
+        const key = (n: string) => n.replace(/[A-Z]/g, (ch) => ch.toLowerCase()) // como vpn.OpenVPNFileKey
+        const added = new Set(Object.keys(files).map(key))
+        const kept = Object.fromEntries(Object.entries(ovpnFiles).filter(([n]) => !added.has(key(n))))
         ovpnFiles = { ...kept, ...files }
       }
       await saveOvpnNow()

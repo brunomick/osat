@@ -169,16 +169,20 @@ func (a *App) VpnDelete() (VpnInfo, error) {
 }
 
 // deactivateDeleted desactiva la VPN kind, que se acaba de borrar, si era la activada (active, leída
-// antes de borrar). Si no se puede guardar, el túnel sigue (al abrir osat de nuevo queda en error: la
-// configuración ya no está). err es lo que quedó del borrado (que no impide desactivarla).
+// antes de borrar) o si es la que está andando. El túnel se apaga aunque no se pueda guardar: su
+// configuración ya no está (al abrir osat de nuevo, si quedó guardada como activada, queda en error
+// y nada sale directo). err es lo que quedó del borrado (que no impide desactivarla).
 func (a *App) deactivateDeleted(kind, active string, activeErr, err error) (VpnInfo, error) {
-	if activeErr != nil || active != kind {
+	running := vpn.Enabled() && vpn.Current().Kind == kind
+	if !running && (activeErr != nil || active != kind) {
 		return a.vpnInfo(), err
 	}
-	if serr := a.store.SetActiveVPN(""); serr != nil {
-		return a.vpnInfo(), i18n.Err("vpn.saveFailed", serr)
-	}
 	vpn.Stop()
+	if activeErr != nil || active == kind {
+		if serr := a.store.SetActiveVPN(""); serr != nil {
+			return a.vpnInfo(), i18n.Err("vpn.saveFailed", serr)
+		}
+	}
 	return a.vpnInfo(), err
 }
 
@@ -346,7 +350,7 @@ func readVpnFiles(paths []string) (map[string]string, error) {
 	out := map[string]string{}
 	seen := map[string]bool{}
 	for _, p := range paths {
-		k := strings.ToLower(filepath.Base(p))
+		k := vpn.OpenVPNFileKey(filepath.Base(p))
 		if seen[k] {
 			return nil, i18n.Err("vpn.ovpnDupFile", filepath.Base(p))
 		}

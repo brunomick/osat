@@ -44,6 +44,8 @@ type OpenVPNConfig struct {
 	// sujeto entero, como lo escribe OpenVPN), "name" (el CN) o "name-prefix" (el CN empieza así).
 	VerifyName string
 	VerifyType string
+	// tls-version-min: "1.3" si el .ovpn lo exige ("" para 1.2 o menos, que minivpn ya cumple).
+	TLSMinVersion string
 }
 
 // OpenVPNRemote es un servidor (remote) del .ovpn.
@@ -197,6 +199,14 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 				return OpenVPNConfig{}, bad()
 			}
 			c.MTU = n
+		case "tls-version-min":
+			switch arg(0) {
+			case "1.0", "1.1", "1.2": // minivpn ya exige TLS 1.2
+			case "1.3":
+				c.TLSMinVersion = "1.3"
+			default:
+				return OpenVPNConfig{}, bad()
+			}
 		case "verify-x509-name":
 			if len(args) == 0 || len(args) > 2 || args[0] == "" {
 				return OpenVPNConfig{}, bad()
@@ -661,7 +671,7 @@ const ovpnMaxSize = 4 << 20
 func InlineOpenVPNFiles(text string, files map[string]string) (string, error) {
 	byName := map[string]string{}
 	for name, content := range files {
-		k := strings.ToLower(baseName(name))
+		k := OpenVPNFileKey(name)
 		if _, dup := byName[k]; dup {
 			return "", i18n.Err("vpn.ovpnDupFile", baseName(name))
 		}
@@ -702,7 +712,7 @@ func InlineOpenVPNFiles(text string, files map[string]string) (string, error) {
 		f := ovpnFields(l)
 		if len(f) >= 2 {
 			k := strings.ToLower(strings.TrimPrefix(f[0], "--"))
-			if content, ok := byName[strings.ToLower(baseName(f[1]))]; ok && ovpnFileOptions[k] && f[1] != "[inline]" {
+			if content, ok := byName[OpenVPNFileKey(f[1])]; ok && ovpnFileOptions[k] && f[1] != "[inline]" {
 				if k == "tls-auth" && len(f) >= 3 {
 					if err := add("key-direction " + f[2]); err != nil {
 						return "", err
@@ -719,6 +729,18 @@ func InlineOpenVPNFiles(text string, files map[string]string) (string, error) {
 		}
 	}
 	return strings.Join(out, "\n"), nil
+}
+
+// OpenVPNFileKey es cómo se comparan los nombres de los archivos importados: sin la carpeta y sin
+// distinguir mayúsculas, solo de la A a la Z (igual que el frontend, que los junta con la misma regla).
+func OpenVPNFileKey(name string) string {
+	b := []byte(baseName(name))
+	for i, ch := range b {
+		if 'A' <= ch && ch <= 'Z' {
+			b[i] = ch + ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 // SplitOpenVPNSecrets separa los secretos del .ovpn: devuelve el texto con los bloques <key>,
@@ -749,6 +771,8 @@ func SplitOpenVPNSecrets(text string) (pub string, secrets map[string]string, us
 					secrets[tag] = content
 				}
 				out = append(out, "<"+tag+">", "</"+tag+">")
+			case tag == "http-proxy-user-pass":
+				// credenciales de un proxy, que osat no usa: no se guardan
 			default:
 				if tag == "ca" || tag == "cert" || tag == "extra-certs" {
 					block = withoutPrivateKeys(block) // un PEM con certificado y clave: la clave va en <key>

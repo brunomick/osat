@@ -133,9 +133,11 @@ IronRDP (opción del cliente del sistema apagada) el gateway sí va por la VPN.
   - Un `.p12` con más certificados: como en OpenVPN, son la CA si el `.ovpn` no
     trae `<ca>`; si trae, van en la cadena que presenta el cliente (por si son
     intermedios).
-  - minivpn lee las claves de `tls-auth`/`tls-crypt`/`tls-crypt-v2` solo de un
-    archivo: van a uno temporal (solo para la cuenta) que se borra al terminar
-    el handshake.
+  - Las claves de `tls-auth`/`tls-crypt`/`tls-crypt-v2` se le pasan a minivpn en
+    memoria: no se escriben en disco.
+  - `tls-version-min 1.3` se cumple (el handshake falla si se negocia menos);
+    con 1.2 o menos no cambia nada: minivpn ya exige TLS 1.2.
+  - `<http-proxy-user-pass>` (osat no usa proxies) no se guarda.
 - Se activa una sola: cuál, en `vpn-active` (`wireguard`, `openvpn` o vacío),
   así elegir es una sola escritura. La que quedó activada se vuelve a activar
   al abrir osat; si `vpn-active` no se puede leer, la VPN queda activada y en

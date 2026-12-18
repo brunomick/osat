@@ -413,11 +413,10 @@ func TestOpenVPNVerifyServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, cleanup, err := c.minivpnOptions(c.Remotes[0])
+	o, err := c.minivpnOptions(c.Remotes[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cleanup()
 	if c.VerifyType != "subject" || o.VerifyServerCert == nil || o.VerifyServerCert(der) != nil {
 		t.Errorf("VerifyType %q, VerifyServerCert %v", c.VerifyType, o.VerifyServerCert != nil)
 	}
@@ -428,6 +427,18 @@ func TestOpenVPNVerifyServer(t *testing.T) {
 	c, _ = ParseOpenVPN(conf+"verify-x509-name UTN name-prefix\n", "", "")
 	if c.VerifyName != "UTN" || c.VerifyType != "name-prefix" {
 		t.Errorf("name-prefix: %q %q", c.VerifyName, c.VerifyType)
+	}
+}
+
+// Las credenciales de un proxy (<http-proxy-user-pass>, que osat no usa) no se guardan en el texto.
+func TestSplitOpenVPNProxyCreds(t *testing.T) {
+	pub, secrets, _, _ := SplitOpenVPNSecrets("remote vpn.example.com\n<http-proxy-user-pass>\nana\nsecreta\n</http-proxy-user-pass>\nverb 3")
+	if strings.Contains(pub, "secreta") || strings.Contains(pub, "http-proxy-user-pass") || len(secrets) != 0 || !strings.Contains(pub, "verb 3") {
+		t.Errorf("texto que se guarda:\n%s", pub)
+	}
+	// Los nombres de los archivos se comparan sin mirar mayúsculas A-Z, nada más (como el frontend).
+	if OpenVPNFileKey(`C:\x\CA.Crt`) != "ca.crt" || OpenVPNFileKey("İ.crt") == OpenVPNFileKey("i̇.crt") {
+		t.Error("OpenVPNFileKey")
 	}
 }
 
@@ -509,26 +520,32 @@ func TestMinivpnOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, cleanup, err := c.minivpnOptions(c.Remotes[1])
+	o, err := c.minivpnOptions(c.Remotes[1])
 	if err != nil {
 		t.Fatal(err)
 	}
 	if o.Remote != "203.0.113.7" || o.Port != "443" || o.Proto.String() != "tcp" || o.Cipher != "AES-256-GCM" || o.Compress != "stub" {
 		t.Errorf("opciones = %+v", o)
 	}
-	if o.Username != "" || len(o.Cert) == 0 || len(o.Key) == 0 || o.TLSAuthPath == "" || o.TLSCryptPath != "" {
+	// La clave de tls-auth va en memoria, sin los comentarios: nada en disco.
+	if o.Username != "" || len(o.Cert) == 0 || len(o.Key) == 0 || o.TLSAuthPath != "" || o.TLSCryptPath != "" || len(o.TLSCrypt) != 0 {
 		t.Errorf("opciones = %+v", o)
 	}
-	b, err := os.ReadFile(o.TLSAuthPath)
+	if b := string(o.TLSAuth); !strings.HasPrefix(b, ovpnStaticBegin+"\n") || strings.Contains(b, "#") {
+		t.Errorf("clave de tls-auth:\n%s", b)
+	}
+	if o.TLSMinVersion != "" {
+		t.Errorf("TLSMinVersion = %q", o.TLSMinVersion)
+	}
+	c13, err := ParseOpenVPN(conf+"tls-version-min 1.3 or-highest\n", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(b), ovpnStaticBegin+"\n") || strings.Contains(string(b), "#") {
-		t.Errorf("archivo de la clave:\n%s", b)
+	if o, _ := c13.minivpnOptions(c13.Remotes[0]); o.TLSMinVersion != "1.3" {
+		t.Errorf("tls-version-min 1.3: %q", o.TLSMinVersion)
 	}
-	cleanup()
-	if _, err := os.Stat(o.TLSAuthPath); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("el archivo temporal quedó: %v", err)
+	if _, err := ParseOpenVPN(conf+"tls-version-min 1.4\n", "", ""); err == nil {
+		t.Error("tls-version-min 1.4: no dio error")
 	}
 }
 

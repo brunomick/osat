@@ -98,8 +98,10 @@ En `internal/vpn/openvpn_tunnel.go`:
 - No sabe renegociar las claves: osat se entera del pedido del servidor
   (`P_CONTROL_SOFT_RESET_V1`, por `ServerSoftReset`) y se vuelve a conectar.
 - `tls-auth` firma siempre con `key-direction 1`: osat no acepta otra.
-- Lee las claves de `tls-auth`, `tls-crypt` y `tls-crypt-v2` solo de un
-  archivo: osat las escribe en uno temporal mientras dura el handshake.
+- Leía las claves de `tls-auth`, `tls-crypt` y `tls-crypt-v2` solo de un
+  archivo: ahora, sin ruta, las toma de las opciones (`TLSAuth`, `TLSCrypt`,
+  `TLSCryptV2`), y osat las pasa en memoria. `TLSMinVersion` ("1.3") hace fallar
+  el handshake si se negocia menos (`tls-version-min 1.3`).
 - Los errores del handshake TLS (usuario o contraseña rechazados, certificado
   inválido) quedan solo en el log y espera hasta el plazo: osat los toma del
   log y corta enseguida.

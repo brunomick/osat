@@ -110,6 +110,10 @@ type OpenVPNOptions struct {
 	// ServerSoftReset, if not nil, is called when the server of the current session asks to
 	// renegotiate the keys (P_CONTROL_SOFT_RESET_V1), which this client does not do.
 	ServerSoftReset func()
+
+	// TLSMinVersion, if "1.3", makes the handshake fail unless TLS 1.3 is negotiated
+	// (tls-version-min 1.3). Otherwise the minimum is TLS 1.2.
+	TLSMinVersion string
 }
 
 // ReadConfigFile expects a string with a path to a valid config file,

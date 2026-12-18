@@ -7,8 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -180,11 +178,10 @@ func (t *ovpnTunnel) setErr(err error) {
 
 // connect hace el handshake con el servidor r y deja la pila de red lista con la IP que da.
 func (t *ovpnTunnel) connect(r OpenVPNRemote) (s *ovpnSession, err error) {
-	opts, cleanup, err := t.cfg.minivpnOptions(r)
+	opts, err := t.cfg.minivpnOptions(r)
 	if err != nil {
 		return nil, err
 	}
-	defer cleanup()
 	defer func() {
 		// minivpn hace panic con algunos datos que no espera: que no se lleve puesto a osat.
 		if p := recover(); p != nil {
@@ -359,9 +356,8 @@ func (s *ovpnSession) close() {
 }
 
 // minivpnOptions arma las opciones de minivpn para el servidor r. Las claves de tls-auth,
-// tls-crypt y tls-crypt-v2 minivpn solo las lee de un archivo: van a uno temporal (solo para esta
-// cuenta) que cleanup borra cuando terminó el handshake.
-func (c OpenVPNConfig) minivpnOptions(r OpenVPNRemote) (o *config.OpenVPNOptions, cleanup func(), err error) {
+// tls-crypt y tls-crypt-v2 van en memoria (no se escriben en disco).
+func (c OpenVPNConfig) minivpnOptions(r OpenVPNRemote) (o *config.OpenVPNOptions, err error) {
 	o = &config.OpenVPNOptions{
 		Remote:   r.Host,
 		Port:     r.Port,
@@ -370,6 +366,8 @@ func (c OpenVPNConfig) minivpnOptions(r OpenVPNRemote) (o *config.OpenVPNOptions
 		Cipher:   c.Cipher,
 		Auth:     c.Auth,
 		Compress: config.CompressionEmpty,
+		// tls-version-min: minivpn ya exige TLS 1.2; 1.3 se le pide.
+		TLSMinVersion: c.TLSMinVersion,
 	}
 	switch c.Compress {
 	case "stub":
@@ -386,36 +384,26 @@ func (c OpenVPNConfig) minivpnOptions(r OpenVPNRemote) (o *config.OpenVPNOptions
 	if c.VerifyName != "" {
 		o.VerifyServerCert = c.verifyServer
 	}
-	cleanup = func() {}
 	var key string
-	var path *string
+	var dst *[]byte
 	switch {
 	case c.TLSAuth != "":
 		key, err = ovpnStaticKey(c.TLSAuth)
-		path = &o.TLSAuthPath
+		dst = &o.TLSAuth
 	case c.TLSCrypt != "":
 		key, err = ovpnStaticKey(c.TLSCrypt)
-		path = &o.TLSCryptPath
+		dst = &o.TLSCrypt
 	case c.TLSCryptV2 != "":
 		key, err = ovpnCryptV2Key(c.TLSCryptV2)
-		path = &o.TLSCryptV2Path
+		dst = &o.TLSCryptV2
 	default:
-		return o, cleanup, nil
+		return o, nil
 	}
 	if err != nil {
-		return nil, nil, i18n.Err("vpn.startFailed", err)
+		return nil, i18n.Err("vpn.startFailed", err)
 	}
-	dir, err := os.MkdirTemp("", "osat-ovpn-")
-	if err != nil {
-		return nil, nil, i18n.Err("vpn.startFailed", err)
-	}
-	cleanup = func() { os.RemoveAll(dir) }
-	*path = filepath.Join(dir, "key")
-	if err := os.WriteFile(*path, []byte(key), 0o600); err != nil {
-		cleanup()
-		return nil, nil, i18n.Err("vpn.startFailed", err)
-	}
-	return o, cleanup, nil
+	*dst = []byte(key)
+	return o, nil
 }
 
 // ---------- Conexión con el servidor ----------

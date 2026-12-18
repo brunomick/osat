@@ -325,6 +325,43 @@ func TestOpenVpnDeleteLeftover(t *testing.T) {
 	}
 }
 
+// Borrar la VPN que está andando la apaga aunque no se pueda guardar la selección (vpn-active no
+// se puede escribir): su configuración ya no está.
+func TestVpnDeleteRunningSelectionUnwritable(t *testing.T) {
+	a := newExportApp(t)
+	defer vpn.Stop()
+	files := testOpenVPNFiles(t)
+	if _, err := a.OpenVpnSave("client\nremote 127.0.0.1 9\nca ca.crt\ncert cliente.crt\nkey cliente.key\ntls-auth ta.key 1\n", files, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.VpnSetActive(vpn.KindOpenVPN); err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(a.store.Dir(), "vpn-active.tmp")
+	if err := os.MkdirAll(filepath.Join(tmp, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tmp)
+	if _, err := a.OpenVpnDelete(); err == nil || vpn.Enabled() {
+		t.Errorf("borrar: err = %v, activada %v", err, vpn.Enabled())
+	}
+	// Y si vpn-active no se puede leer, se apaga igual la que está andando.
+	os.RemoveAll(tmp)
+	if _, err := a.OpenVpnSave("client\nremote 127.0.0.1 9\nca ca.crt\ncert cliente.crt\nkey cliente.key\ntls-auth ta.key 1\n", files, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.VpnSetActive(vpn.KindOpenVPN); err != nil {
+		t.Fatal(err)
+	}
+	active := filepath.Join(a.store.Dir(), "vpn-active")
+	os.Remove(active)
+	os.MkdirAll(filepath.Join(active, "x"), 0o700)
+	defer os.RemoveAll(active)
+	if _, err := a.OpenVpnDelete(); vpn.Enabled() {
+		t.Errorf("borrar con vpn-active ilegible: err = %v, activada %v", err, vpn.Enabled())
+	}
+}
+
 // blockDelete hace que el archivo path no se pueda borrar (sí leer) hasta llamar a lo que devuelve:
 // en Windows, teniéndolo abierto; en el resto, con su carpeta de solo lectura.
 func blockDelete(t *testing.T, path string) func() {
