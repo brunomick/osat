@@ -13,13 +13,18 @@ export function configuredVpns(v: VpnInfo | null): VpnKind[] {
   return v ? vpnKinds.filter((k) => v[k].configured) : []
 }
 
+/** Hay una VPN activada (también si no se pudo leer cuál: queda activada y en error). */
+export function vpnOn(v: VpnInfo | null): v is VpnInfo {
+  return !!v && (!!v.active || !!v.activeUnknown)
+}
+
 let timer: ReturnType<typeof setTimeout> | undefined
 
 // Mientras hay una VPN activada se consulta el estado: seguido mientras conecta, más espaciado después.
 function schedule() {
   clearTimeout(timer)
   const v = get(vpn)
-  if (!v?.active) return
+  if (!vpnOn(v)) return
   timer = setTimeout(refreshVpn, v.status.state === 'connecting' ? 2000 : 10000)
 }
 
@@ -43,7 +48,7 @@ function apply(v: VpnInfo) {
  */
 export async function toggleVpn(): Promise<'choose' | undefined> {
   const v = get(vpn)
-  if (v?.active) {
+  if (vpnOn(v)) {
     await setVpnActive('')
     return
   }

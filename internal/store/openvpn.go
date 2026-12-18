@@ -5,8 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/zalando/go-keyring"
 
 	"osat/internal/i18n"
 )
@@ -151,34 +154,38 @@ func (s *Store) SaveOpenVPN(v OpenVPN, secrets map[string]string) error {
 	return nil
 }
 
+// ErrOpenVPNLeftover: la VPN OpenVPN se borró, pero quedó el archivo de secretos de una versión de
+// prueba anterior (openvpn.secrets) con su clave en el keyring. Volver a borrar lo intenta de nuevo.
+var ErrOpenVPNLeftover = errors.New("openvpn.secrets")
+
 // DeleteOpenVPN borra la VPN OpenVPN con sus secretos (están en el mismo archivo, así que se van
 // juntos). Si falla, queda todo como estaba. La clave del keyring se borra después: si quedara, no
-// descifra nada.
+// descifra nada. Si lo único que falla es borrar el archivo aparte de antes, la VPN ya no está y
+// devuelve ErrOpenVPNLeftover.
 func (s *Store) DeleteOpenVPN() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := os.Remove(s.openVPNPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	// El archivo aparte de versiones de prueba anteriores (si quedó porque nunca se volvió a guardar).
 	if err := os.Remove(s.openVPNLegacySecretsPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return i18n.Err("vpn.ovpnLeftover", fmt.Errorf("%w: %v", ErrOpenVPNLeftover, err))
 	}
 	deleteSecret(keyringService, openVPNKeyID)
 	return nil
 }
 
-// openVPNKey lee la clave de los secretos del keyring. Con create, si no hay una (o no sirve) la
-// crea: se reusa la que hay para que lo ya cifrado no quede con otra clave.
+// openVPNKey lee la clave de los secretos del keyring. Con create, si no hay ninguna la crea; si hay
+// una o no se puede leer (el keyring falla), no: se pisaría la clave de lo ya cifrado.
 func openVPNKey(create bool) ([]byte, error) {
 	v, err := secretGet(keyringService, openVPNKeyID)
 	if err == nil {
 		if key, err := base64.StdEncoding.DecodeString(v); err == nil && len(key) == 32 {
 			return key, nil
 		}
-		err = errors.New(openVPNKeyID)
+		return nil, errors.New(openVPNKeyID)
 	}
-	if !create {
+	if !create || !errors.Is(err, keyring.ErrNotFound) {
 		return nil, err
 	}
 	key := make([]byte, 32)
@@ -229,7 +236,10 @@ func (s *Store) ActiveVPN() (string, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	var wg VPN
+	// Solo el campo enabled: un error en otro campo no lo esconde.
+	var wg struct {
+		Enabled bool `json:"enabled"`
+	}
 	if b, err := os.ReadFile(s.vpnPath()); err == nil && json.Unmarshal(b, &wg) == nil && wg.Enabled {
 		return activeWireGuard, nil
 	}

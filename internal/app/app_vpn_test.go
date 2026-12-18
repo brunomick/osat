@@ -158,6 +158,13 @@ func TestOpenVPNPasswordOtherServer(t *testing.T) {
 	if _, err := a.OpenVpnSave(conf+"verify-x509-name otro name\n", files, "ana", ""); err == nil {
 		t.Fatal("otro verify-x509-name: se reusó la contraseña")
 	}
+	if _, err := a.OpenVpnSave(conf, files, "otro", ""); err == nil {
+		t.Fatal("otro usuario: se reusó la contraseña")
+	}
+	noTA := strings.Replace(conf, "tls-auth ta.key 1\n", "", 1)
+	if _, err := a.OpenVpnSave(noTA, files, "ana", ""); err == nil {
+		t.Fatal("sin tls-auth: se reusó la contraseña")
+	}
 	otherFiles := testOpenVPNFiles(t) // otra CA, mismo remote
 	if _, err := a.OpenVpnSave(conf, otherFiles, "ana", ""); err == nil {
 		t.Fatal("otra CA: se reusó la contraseña")
@@ -249,8 +256,38 @@ func TestVpnAutoStartUnreadable(t *testing.T) {
 	if !vpn.Enabled() || vpn.Current().State != vpn.StateError {
 		t.Fatalf("estado = %+v", vpn.Current())
 	}
+	// Se muestra como activada sin saber cuál (no como apagada), y se puede desactivar.
+	if info := a.VpnGet(); info.Active != "" || !info.ActiveUnknown {
+		t.Errorf("info = %+v", info)
+	}
 	if _, err := vpn.Dial(context.Background(), "tcp", "192.0.2.1:80"); !errors.Is(err, vpn.ErrDown) {
 		t.Errorf("Dial = %v, quería ErrDown", err)
+	}
+}
+
+// Sin vpn-active (osat de antes), borrar la VPN que estaba activada por su enabled también la apaga:
+// la selección se lee antes de borrar la configuración.
+func TestVpnDeleteLegacyActive(t *testing.T) {
+	a := newExportApp(t)
+	defer vpn.Stop()
+	files := testOpenVPNFiles(t)
+	if _, err := a.OpenVpnSave("client\nremote 127.0.0.1 9\nca ca.crt\ncert cliente.crt\nkey cliente.key\ntls-auth ta.key 1\n", files, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	ov := a.store.OpenVPN()
+	ov.Enabled = true
+	if err := a.store.SaveOpenVPN(ov, nil); err != nil {
+		t.Fatal(err)
+	}
+	a.vpnAutoStart()
+	if !vpn.Enabled() || vpn.Current().Kind != vpn.KindOpenVPN {
+		t.Fatalf("no arrancó por el enabled de antes: %+v", vpn.Current())
+	}
+	if _, err := a.OpenVpnDelete(); err != nil || vpn.Enabled() {
+		t.Errorf("borrar: err = %v, activada %v", err, vpn.Enabled())
+	}
+	if k, err := a.store.ActiveVPN(); k != "" || err != nil {
+		t.Errorf("activada después de borrar: %q, %v", k, err)
 	}
 }
 

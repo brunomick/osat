@@ -125,8 +125,11 @@ IronRDP (opción del cliente del sistema apagada) el gateway sí va por la VPN.
   directo al llavero porque el de Windows no guarda más de 2560 bytes por
   entrada.
   - Al guardar, un bloque vacío conserva lo guardado y uno que no está deja de
-    usarse; la contraseña vacía conserva la guardada si el servidor es el mismo
-    (los `remote`, la CA y el `verify-x509-name`).
+    usarse; la contraseña vacía conserva la guardada si el servidor y el usuario
+    son los mismos (los `remote`, la CA, el `verify-x509-name` y la clave de
+    `tls-auth`/`tls-crypt`/`tls-crypt-v2`).
+  - Una clave privada dentro de `<cert>` (un PEM con certificado y clave) no se
+    guarda en el texto: la clave va en `<key>`, como en OpenVPN.
   - Un `.p12` con más certificados: van en la cadena que presenta el cliente
     (los intermedios) y, si el `.ovpn` no trae `<ca>`, son la CA.
   - minivpn lee las claves de `tls-auth`/`tls-crypt`/`tls-crypt-v2` solo de un
@@ -135,8 +138,10 @@ IronRDP (opción del cliente del sistema apagada) el gateway sí va por la VPN.
 - Se activa una sola: cuál, en `vpn-active` (`wireguard`, `openvpn` o vacío),
   así elegir es una sola escritura. La que quedó activada se vuelve a activar
   al abrir osat; si `vpn-active` no se puede leer, la VPN queda activada y en
-  error (nada sale directo) hasta elegir en Ajustes. Sin `vpn-active` (osat de
-  antes) sale del `enabled` de `vpn.json`.
+  error (nada sale directo; la interfaz la muestra activada sin saber cuál)
+  hasta elegir en Ajustes. Sin `vpn-active` (osat de antes) sale del `enabled`
+  de `vpn.json`. Borrar la VPN activada la desactiva (se mira cuál era antes de
+  borrar).
 
 ## Interfaz
 

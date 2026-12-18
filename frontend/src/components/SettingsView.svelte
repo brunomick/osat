@@ -14,9 +14,9 @@
   import { version } from '../../package.json'
   import { isAndroid, platform } from '../lib/platform'
   import { checkForUpdates } from '../lib/updates'
-  import { deleteOpenVpn, deleteVpn, pickVpnFiles, saveOpenVpn, saveVpn, setVpnActive, vpn } from '../lib/vpn'
+  import { deleteOpenVpn, deleteVpn, pickVpnFiles, saveOpenVpn, saveVpn, setVpnActive, vpn, vpnOn } from '../lib/vpn'
   import { get } from 'svelte/store'
-  import type { VpnKind } from '../lib/api'
+  import type { VpnInfo, VpnKind } from '../lib/api'
 
   export let tab: Tab
 
@@ -70,11 +70,13 @@
   }
   // Usuario y contraseña, solo si el .ovpn los pide.
   $: ovpnNeedsAuth = /^\s*(--)?auth-user-pass\b/m.test(ovpnConf)
+  // Lo que muestra el selector de la VPN activa ('unknown': no se pudo leer cuál).
+  const selectedVpn = (v: VpnInfo | null) => (v?.activeUnknown ? 'unknown' : (v?.active ?? ''))
   // Si activarla falla, el selector vuelve a mostrar la que quedó.
   async function pickVpn(e: Event) {
     const sel = e.currentTarget as HTMLSelectElement
     await setVpnActive(sel.value as VpnKind | '')
-    sel.value = get(vpn)?.active ?? ''
+    sel.value = selectedVpn(get(vpn))
   }
   async function saveVpnConf() {
     savingVpn = true
@@ -137,7 +139,10 @@
         delete files[confs[0]]
         ovpnFiles = files // otro perfil: los archivos de antes no son suyos
       } else {
-        ovpnFiles = { ...ovpnFiles, ...files }
+        // Se suman a los de antes; uno con el mismo nombre (sin mirar mayúsculas, como el backend) reemplaza al anterior.
+        const lower = new Set(Object.keys(files).map((n) => n.toLowerCase()))
+        const kept = Object.fromEntries(Object.entries(ovpnFiles).filter(([n]) => !lower.has(n.toLowerCase())))
+        ovpnFiles = { ...kept, ...files }
       }
       await saveOvpnNow()
     } finally {
@@ -761,20 +766,23 @@
       <div class="content">
         <label class="row">
           <span>{$t('settings.vpnActive')}</span>
-          <select value={$vpn?.active ?? ''} on:change={pickVpn}>
+          <select value={selectedVpn($vpn)} on:change={pickVpn}>
+            {#if $vpn?.activeUnknown}
+              <option value="unknown" disabled>{$t('settings.vpnUnknown')}</option>
+            {/if}
             <option value="">{$t('settings.vpnNone')}</option>
             <option value="wireguard" disabled={!$vpn?.wireguard.configured}>{$t('sidebar.vpnKind_wireguard')}</option>
             <option value="openvpn" disabled={!$vpn?.openvpn.configured}>{$t('sidebar.vpnKind_openvpn')}</option>
           </select>
         </label>
-        {#if $vpn?.active}
-          {@const kind = $vpn.status.kind ?? $vpn.active}
-          <p class="small vpnstate {$vpn.status.state}">
-            {$t(`sidebar.vpn_${$vpn.status.state}`, {
+        {#if vpnOn($vpn)}
+          {@const kind = $vpn?.status.kind || $vpn?.active || 'unknown'}
+          <p class="small vpnstate {$vpn?.status.state}">
+            {$t(`sidebar.vpn_${$vpn?.status.state}`, {
               kind: $t(`sidebar.vpnKind_${kind}`),
-              server: $vpn.status.server ?? '',
-              address: $vpn.status.address ?? '',
-              error: $vpn.status.error ?? '',
+              server: $vpn?.status.server ?? '',
+              address: $vpn?.status.address ?? '',
+              error: $vpn?.status.error ?? '',
             })}
           </p>
         {/if}

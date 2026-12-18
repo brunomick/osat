@@ -31,6 +31,7 @@ func init() {
 		"vpn.ovpnCipher":            {es: "el cifrado %s no está soportado (se puede usar %s)", en: "the cipher %s isn't supported (supported: %s)"},
 		"vpn.ovpnMissingFile":       {es: "falta el archivo %s (%s): importalo junto con el .ovpn", en: "the file %s (%s) is missing: import it together with the .ovpn"},
 		"vpn.ovpnUnclosed":          {es: "el bloque <%s> no está cerrado", en: "the <%s> block isn't closed"},
+		"vpn.ovpnLeftover":          {es: "la VPN OpenVPN se borró, pero no el archivo de claves de una versión anterior (%v): probá borrar de nuevo", en: "the OpenVPN VPN was deleted, but not the key file from an earlier version (%v): try deleting again"},
 		"vpn.activeUnreadable":      {es: "no se pudo leer qué VPN está activada (%v): elegila de nuevo en Ajustes", en: "couldn't read which VPN is active (%v): pick it again in Settings"},
 		"vpn.ovpnMissingBlock":      {es: "el .ovpn dice %[1]s [inline] pero no trae el bloque <%[1]s>", en: "the .ovpn says %[1]s [inline] but has no <%[1]s> block"},
 		"vpn.ovpnUnreadable":        {es: "no se pudo leer el .ovpn entero: %v", en: "couldn't read the whole .ovpn: %v"},

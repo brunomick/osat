@@ -271,6 +271,8 @@ export interface VpnInfo {
   openvpn: VpnConf
   /** La VPN activada ('' si no hay ninguna). */
   active: VpnKind | ''
+  /** No se pudo leer cuál está activada: queda activada y en error (nada sale directo). */
+  activeUnknown?: boolean
   status: VpnStatus
 }
 

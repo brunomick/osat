@@ -4,7 +4,7 @@
   import { createEventDispatcher, onDestroy, onMount } from 'svelte'
   import Icon from '../lib/Icon.svelte'
   import { treeNav } from '../lib/treenav'
-  import { configuredVpns, setVpnActive, toggleVpn, vpn } from '../lib/vpn'
+  import { configuredVpns, setVpnActive, toggleVpn, vpn, vpnOn } from '../lib/vpn'
   import LogoMark from '../lib/LogoMark.svelte'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import ConnRow from './ConnRow.svelte'
@@ -102,7 +102,7 @@
       })),
     }
   }
-  $: vpnKind = $vpn?.status.kind ?? $vpn?.active ?? ''
+  $: vpnKind = $vpn?.status.kind || $vpn?.active || ($vpn?.activeUnknown ? 'unknown' : '')
 
   let query = ''
   // Grupos plegados o abiertos a mano: se recuerdan al reabrir osat. Un grupo que no figura arranca
@@ -768,11 +768,11 @@
       <Icon name="code" size={15} />
     </button>
     <!-- Solo con una VPN configurada (o activada): sin ninguna, se configura en Ajustes → VPN. -->
-    {#if $vpn && (configuredVpns($vpn).length > 0 || $vpn.active)}
-      {@const choose = !$vpn.active && configuredVpns($vpn).length > 1}
+    {#if $vpn && (configuredVpns($vpn).length > 0 || vpnOn($vpn))}
+      {@const choose = !vpnOn($vpn) && configuredVpns($vpn).length > 1}
       <button
-        class="icon vpn {$vpn.active ? $vpn.status.state : 'off'}"
-        title={!$vpn.active
+        class="icon vpn {vpnOn($vpn) ? $vpn.status.state : 'off'}"
+        title={!vpnOn($vpn)
           ? $tl(choose ? 'sidebar.vpnOffChoose' : 'sidebar.vpnOff')
           : $tl(`sidebar.vpn_${$vpn.status.state}`, {
               kind: vpnKind ? $tl(`sidebar.vpnKind_${vpnKind}`) : '',
@@ -781,11 +781,11 @@
               error: $vpn.status.error ?? '',
             })}
         aria-label={$tl('sidebar.vpn')}
-        aria-pressed={!!$vpn.active}
+        aria-pressed={vpnOn($vpn)}
         aria-haspopup={choose ? 'menu' : undefined}
         on:click={vpnClick}
       >
-        <Icon name="shield" size={15} filled={!!$vpn.active && $vpn.status.state === 'on'} />
+        <Icon name="shield" size={15} filled={vpnOn($vpn) && $vpn.status.state === 'on'} />
       </button>
     {/if}
     <button class="icon" title={$tl('sidebar.settingsTip', { keys: keys('Ctrl+,') })} aria-label={$tl('sidebar.settings')} on:click={() => openAppTab('settings')}>

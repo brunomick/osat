@@ -744,6 +744,9 @@ func SplitOpenVPNSecrets(text string) (pub string, secrets map[string]string, us
 				}
 				out = append(out, "<"+tag+">", "</"+tag+">")
 			default:
+				if tag == "ca" || tag == "cert" || tag == "extra-certs" {
+					block = withoutPrivateKeys(block) // un PEM con certificado y clave: la clave va en <key>
+				}
 				out = append(out, block...)
 				out = append(out, raw)
 			}
@@ -760,6 +763,28 @@ func SplitOpenVPNSecrets(text string) (pub string, secrets map[string]string, us
 		out = append(out, block...)
 	}
 	return strings.Join(out, "\n"), secrets, user, pass
+}
+
+// withoutPrivateKeys saca de las líneas de un bloque las claves privadas en PEM (BEGIN … PRIVATE
+// KEY … END …), que no se guardan sin cifrar: en un .ovpn la clave va en <key> (OpenVPN no la toma
+// de <cert>).
+func withoutPrivateKeys(lines []string) []string {
+	var out []string
+	in := false
+	for _, raw := range lines {
+		l := strings.TrimSpace(raw)
+		switch {
+		case !in && strings.HasPrefix(l, "-----BEGIN ") && strings.HasSuffix(l, "PRIVATE KEY-----"):
+			in = true
+		case in:
+			if strings.HasPrefix(l, "-----END ") {
+				in = false
+			}
+		default:
+			out = append(out, raw)
+		}
+	}
+	return out
 }
 
 // FillOpenVPNSecrets vuelve a llenar los bloques vacíos de un texto de SplitOpenVPNSecrets.

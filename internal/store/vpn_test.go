@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,6 +149,35 @@ func TestOpenVPNLegacySecrets(t *testing.T) {
 	}
 	if sec, err := s.OpenVPNSecrets(); err != nil || sec["key"] != "k" {
 		t.Fatalf("después de guardar: %v, %v", sec, err)
+	}
+}
+
+// Si el keyring falla (no es que no haya clave), no se crea otra: lo ya cifrado quedaría ilegible.
+func TestOpenVPNKeyringError(t *testing.T) {
+	keyring.MockInit()
+	s := newTestStore(t)
+	if err := s.SaveOpenVPN(OpenVPN{Conf: "remote a"}, map[string]string{"key": "k"}); err != nil {
+		t.Fatal(err)
+	}
+	k1, _ := secretGet(keyringService, openVPNKeyID)
+	keyring.MockInitWithError(errors.New("keyring no disponible"))
+	if err := s.SaveOpenVPN(OpenVPN{Conf: "remote a"}, map[string]string{"key": "otra"}); err == nil {
+		t.Fatal("no dio error")
+	}
+	keyring.MockInit()
+	secretSet(keyringService, openVPNKeyID, k1)
+	if sec, err := s.OpenVPNSecrets(); err != nil || sec["key"] != "k" {
+		t.Errorf("secretos: %v, %v", sec, err)
+	}
+}
+
+// Un enabled de WireGuard con otro campo roto se respeta igual (sin vpn-active).
+func TestActiveVPNLegacyPartial(t *testing.T) {
+	keyring.MockInit()
+	s := newTestStore(t)
+	os.WriteFile(s.vpnPath(), []byte(`{"conf": 3, "enabled": true}`), 0o600)
+	if k, err := s.ActiveVPN(); k != "wireguard" || err != nil {
+		t.Errorf("ActiveVPN = %q, %v", k, err)
 	}
 }
 

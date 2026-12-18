@@ -54,6 +54,12 @@ describe('botón de la VPN', () => {
     expect(m.vpnSetActive).toHaveBeenCalledWith('')
   })
 
+  it('sin saber cuál está activada (no se pudo leer) la desactiva', async () => {
+    vpn.set({ ...info(true, true), activeUnknown: true, status: { state: 'error' } })
+    expect(await toggleVpn()).toBeUndefined()
+    expect(m.vpnSetActive).toHaveBeenCalledWith('')
+  })
+
   it('si activarla falla avisa y vuelve a leer el estado', async () => {
     m.vpnSetActive.mockRejectedValueOnce('falta la contraseña')
     m.vpnGet.mockResolvedValueOnce(info(true, true))

@@ -431,6 +431,20 @@ func TestOpenVPNVerifyServer(t *testing.T) {
 	}
 }
 
+// Un archivo de certificado que trae también la clave (PEM combinado, como cert y key del mismo
+// archivo): la clave no queda sin cifrar en el texto que se guarda.
+func TestSplitOpenVPNKeyInCert(t *testing.T) {
+	ca, cert, key := testPKI(t)
+	conf := "remote vpn.example.com\n<ca>\n" + ca + "</ca>\n<cert>\n" + cert + key + "</cert>\n<key>\n" + key + "</key>\n"
+	pub, secrets, _, _ := SplitOpenVPNSecrets(conf)
+	if strings.Contains(pub, "PRIVATE KEY") || secrets["key"] == "" || !strings.Contains(pub, "BEGIN CERTIFICATE") {
+		t.Fatalf("texto que se guarda:\n%s", pub)
+	}
+	if _, err := ParseOpenVPN(FillOpenVPNSecrets(pub, secrets), "", ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Los secretos salen del texto que se guarda y se muestra, y vuelven a entrar para usarlo.
 func TestOpenVPNSecretsRoundTrip(t *testing.T) {
 	conf, _, _, key, ta := testOVPN(t)

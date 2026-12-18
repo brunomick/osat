@@ -83,6 +83,7 @@ type ovpnSession struct {
 	conn    *ovpnConn
 	link    *ovpnLink
 	closing chan struct{} // se cierra cuando minivpn terminó de cerrar
+	retired atomic.Bool   // se cerró: lo que todavía llegue no va a la pila de red (puede ser de la siguiente)
 }
 
 func startOpenVPN(cfg OpenVPNConfig) *ovpnTunnel {
@@ -330,7 +331,7 @@ func (s *ovpnSession) pumpIn() {
 		if err != nil {
 			break
 		}
-		if n > 0 {
+		if n > 0 && !s.retired.Load() {
 			s.link.dev.Write([][]byte{buf[:n]}, 0) // gVisor copia el paquete
 		}
 	}
@@ -350,6 +351,7 @@ func (s *ovpnSession) pumpIn() {
 
 // close cierra la sesión sin esperar (minivpn espera a sus workers).
 func (s *ovpnSession) close() {
+	s.retired.Store(true)
 	go func() {
 		s.tun.Close()
 		close(s.closing)
