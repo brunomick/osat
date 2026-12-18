@@ -130,8 +130,9 @@ IronRDP (opción del cliente del sistema apagada) el gateway sí va por la VPN.
     `tls-auth`/`tls-crypt`/`tls-crypt-v2`).
   - Una clave privada dentro de `<cert>` (un PEM con certificado y clave) no se
     guarda en el texto: la clave va en `<key>`, como en OpenVPN.
-  - Un `.p12` con más certificados: van en la cadena que presenta el cliente
-    (los intermedios) y, si el `.ovpn` no trae `<ca>`, son la CA.
+  - Un `.p12` con más certificados: como en OpenVPN, son la CA si el `.ovpn` no
+    trae `<ca>`; si trae, van en la cadena que presenta el cliente (por si son
+    intermedios).
   - minivpn lee las claves de `tls-auth`/`tls-crypt`/`tls-crypt-v2` solo de un
     archivo: van a uno temporal (solo para la cuenta) que se borra al terminar
     el handshake.

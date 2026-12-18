@@ -54,15 +54,24 @@ func (t *tlsBio) Read(data []byte) (int, error) {
 	}
 }
 
+// maxControlPayload is the most TLS bytes that go in one control packet. Like OpenVPN (tls-mtu,
+// 1250 bytes per packet by default), a bigger TLS record goes in several packets (it's a byte
+// stream: the other end joins them back): servers drop control packets bigger than that, and a
+// client certificate chain easily is.
+const maxControlPayload = 1100
+
 func (t *tlsBio) Write(data []byte) (int, error) {
 	t.logger.Debugf("[tlsbio] requested to write %d bytes", len(data))
-	// The caller (uTLS) reuses its buffer for the next record: send a copy of our own.
-	select {
-	case t.directionDown <- append([]byte(nil), data...):
-		return len(data), nil
-	case <-t.hangup:
-		return 0, net.ErrClosed
+	for off := 0; off < len(data); off += maxControlPayload {
+		// The caller (uTLS) reuses its buffer for the next record: send a copy of our own.
+		chunk := append([]byte(nil), data[off:min(off+maxControlPayload, len(data))]...)
+		select {
+		case t.directionDown <- chunk:
+		case <-t.hangup:
+			return off, net.ErrClosed
+		}
 	}
+	return len(data), nil
 }
 
 func (t *tlsBio) LocalAddr() net.Addr {

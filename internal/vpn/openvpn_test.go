@@ -722,7 +722,9 @@ func TestOpenVPNPKCS12(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if c.CA != strings.TrimSpace(ca) || c.Cert == "" || c.Key == "" {
+		// Sin <ca> en el .ovpn, los demás certificados del .p12 son la CA y no van en la cadena del
+		// cliente (como en OpenVPN): un certificado de más agranda el handshake.
+		if c.CA != strings.TrimSpace(ca) || strings.Count(c.Cert, "BEGIN CERTIFICATE") != 1 || c.Key == "" {
 			t.Errorf("%s: config = %+v", name, c)
 		}
 		// Como archivo aparte, al importar: queda como <ca>, <cert> y <key> (la clave, entre los secretos).

@@ -291,8 +291,13 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 		c.Auth = "SHA1" // el de OpenVPN
 	}
 	// El .p12 trae el certificado del cliente, su clave y la CA (lo que venga en <cert>, <key> o <ca> pesa más).
+	// Como OpenVPN: los demás certificados del .p12 son la CA si el .ovpn no trae <ca>; si trae, van
+	// en la cadena del cliente (por si son intermedios).
 	if x.p12Cert != "" && c.Cert == "" && c.Key == "" {
 		c.Cert, c.Key = x.p12Cert, x.p12Key
+		if c.CA != "" && x.p12CA != "" {
+			c.Cert += "\n" + x.p12CA
+		}
 	}
 	if c.CA == "" {
 		c.CA = x.p12CA
@@ -514,13 +519,11 @@ func ovpnPKCS12(b64 string) (ca, cert, key string, err error) {
 	enc := func(typ string, b []byte) string {
 		return strings.TrimSpace(string(pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: b})))
 	}
-	cs := []string{enc("CERTIFICATE", crt.Raw)}
+	var cs []string
 	for _, c := range cas {
 		cs = append(cs, enc("CERTIFICATE", c.Raw))
 	}
-	// Los demás certificados del .p12 van en la cadena que presenta el cliente (los intermedios) y,
-	// si el .ovpn no trae <ca>, son la CA: como en OpenVPN.
-	return strings.Join(cs[1:], "\n"), strings.Join(cs, "\n"), enc("PRIVATE KEY", der), nil
+	return strings.Join(cs, "\n"), enc("CERTIFICATE", crt.Raw), enc("PRIVATE KEY", der), nil
 }
 
 // ExpandOpenVPNPKCS12 cambia el bloque <pkcs12> del .ovpn por los bloques <ca>, <cert> y <key> que salen
@@ -548,8 +551,11 @@ func ExpandOpenVPNPKCS12(text string) (string, error) {
 			if err != nil {
 				return "", err
 			}
+			// Como en ParseOpenVPN: los demás certificados son la CA, o la cadena del cliente si ya hay <ca>.
 			if !has["ca"] && ca != "" {
 				out = append(out, "<ca>", ca, "</ca>")
+			} else if has["ca"] && ca != "" {
+				cert += "\n" + ca
 			}
 			if !has["cert"] && !has["key"] {
 				out = append(out, "<cert>", cert, "</cert>", "<key>", key, "</key>")

@@ -10,6 +10,8 @@ import (
 	"math/big"
 	"testing"
 	"time"
+
+	"github.com/ooni/minivpn/internal/model"
 )
 
 // Tests for the osat changes (see OSAT.md).
@@ -77,5 +79,34 @@ func TestOsatCustomVerify(t *testing.T) {
 	cfg.verify = func([]byte) error { return errors.New("wrong name") }
 	if err := verify([][]byte{leaf.Raw, inter.Raw}, nil); !errors.Is(err, ErrCannotVerifyCertChain) {
 		t.Fatalf("VerifyServerCert error: err = %v", err)
+	}
+}
+
+// A TLS record bigger than a control packet (a client certificate chain) goes in several packets
+// of at most maxControlPayload bytes, in order; the caller's buffer is not kept.
+func TestOsatTLSBioSplitsRecords(t *testing.T) {
+	down := make(chan []byte, 10)
+	bio := newTLSBio(model.NewTestLogger(), make(chan []byte), down)
+	record := make([]byte, 2*maxControlPayload+300)
+	for i := range record {
+		record[i] = byte(i)
+	}
+	n, err := bio.Write(record)
+	if err != nil || n != len(record) {
+		t.Fatalf("Write = %d, %v", n, err)
+	}
+	close(down)
+	var got []byte
+	for chunk := range down {
+		if len(chunk) > maxControlPayload {
+			t.Fatalf("chunk of %d bytes", len(chunk))
+		}
+		got = append(got, chunk...)
+	}
+	for i := range record {
+		record[i] = 0 // the caller reuses its buffer
+	}
+	if len(got) != 2*maxControlPayload+300 || got[1] != 1 || got[len(got)-1] != byte(len(got)-1) {
+		t.Fatalf("got %d bytes back", len(got))
 	}
 }

@@ -49,7 +49,10 @@ paquete):
    - Mandar a la TUN se corta al cerrar (antes `Close` podía quedar esperando).
 5. Canal de control:
    - `internal/tlssession`: `tlsBio.Write` manda una copia (uTLS reusa su
-     buffer); la respuesta de autenticación y el `PUSH_REPLY` se juntan aunque
+     buffer) y parte los registros TLS en paquetes de control de hasta 1100
+     bytes, como OpenVPN (`tls-mtu`): uno más grande, como el certificado del
+     cliente con su cadena, el servidor lo descartaba y el handshake no
+     terminaba; la respuesta de autenticación y el `PUSH_REPLY` se juntan aunque
      lleguen en varios registros TLS; se aceptan CAs intermedias que mande el
      servidor (sin volverlas raíz); `VerifyServerCert` (opción nueva) revisa el
      certificado del servidor después de la cadena (osat: `verify-x509-name`);
