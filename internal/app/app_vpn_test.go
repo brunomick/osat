@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/crypto/curve25519"
 
+	"osat/internal/store"
 	"osat/internal/vpn"
 )
 
@@ -288,6 +289,39 @@ func TestVpnDeleteLegacyActive(t *testing.T) {
 	}
 	if k, err := a.store.ActiveVPN(); k != "" || err != nil {
 		t.Errorf("activada después de borrar: %q, %v", k, err)
+	}
+}
+
+// Si al borrar OpenVPN queda el archivo de claves de una versión anterior, la VPN se borra y se
+// desactiva igual, se avisa, y borrar de nuevo lo limpia.
+func TestOpenVpnDeleteLeftover(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("hace falta poder impedir borrar un archivo y no el otro de la misma carpeta")
+	}
+	a := newExportApp(t)
+	defer vpn.Stop()
+	files := testOpenVPNFiles(t)
+	if _, err := a.OpenVpnSave("client\nremote 127.0.0.1 9\nca ca.crt\ncert cliente.crt\nkey cliente.key\ntls-auth ta.key 1\n", files, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.VpnSetActive(vpn.KindOpenVPN); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(a.store.Dir(), "openvpn.secrets")
+	if err := os.WriteFile(legacy, []byte("cifrado de antes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unblock := blockDelete(t, legacy)
+	info, err := a.OpenVpnDelete()
+	if !errors.Is(err, store.ErrOpenVPNLeftover) || vpn.Enabled() || info.Active != "" || info.OpenVPN.Configured || !info.OpenVPN.Leftover {
+		t.Errorf("borrar con lo de antes trabado: err = %v, activada %v, info %+v", err, vpn.Enabled(), info)
+	}
+	unblock()
+	if info, err := a.OpenVpnDelete(); err != nil || info.OpenVPN.Leftover {
+		t.Errorf("borrar de nuevo: err = %v, info %+v", err, info)
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Errorf("quedó openvpn.secrets: %v", err)
 	}
 }
 

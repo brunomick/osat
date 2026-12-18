@@ -263,6 +263,8 @@ export interface VpnConf {
   conf: string
   /** OpenVPN: pide usuario y contraseña (auth-user-pass). La contraseña está guardada y no vuelve. */
   needsAuth?: boolean
+  /** OpenVPN: se borró, pero quedaron claves de una versión anterior (borrar de nuevo las limpia). */
+  leftover?: boolean
   username?: string
 }
 

@@ -39,6 +39,8 @@ type VpnConf struct {
 	// OpenVPN: pide usuario y contraseña (auth-user-pass). La contraseña está guardada y no vuelve.
 	NeedsAuth bool   `json:"needsAuth,omitempty"`
 	Username  string `json:"username,omitempty"`
+	// OpenVPN: se borró, pero quedaron claves de una versión anterior; borrar de nuevo las limpia.
+	Leftover bool `json:"leftover,omitempty"`
 }
 
 // ovpnPassword es la contraseña de auth-user-pass entre los secretos de OpenVPN guardados (los
@@ -54,8 +56,9 @@ func (a *App) vpnInfo() VpnInfo {
 	wg, ov := a.store.VPN(), a.store.OpenVPN()
 	info := VpnInfo{
 		WireGuard: VpnConf{Configured: wg.Conf != "", Conf: wg.Conf},
-		OpenVPN:   VpnConf{Configured: ov.Conf != "", Conf: ov.Conf, NeedsAuth: vpn.OpenVPNNeedsAuth(ov.Conf), Username: ov.Username},
-		Status:    vpn.Current(),
+		OpenVPN: VpnConf{Configured: ov.Conf != "", Conf: ov.Conf, NeedsAuth: vpn.OpenVPNNeedsAuth(ov.Conf), Username: ov.Username,
+			Leftover: a.store.OpenVPNLeftover()},
+		Status: vpn.Current(),
 	}
 	active, err := a.store.ActiveVPN()
 	info.Active, info.ActiveUnknown = active, err != nil // si no se puede leer, vpnAutoStart la dejó en error

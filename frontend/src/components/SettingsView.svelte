@@ -836,7 +836,9 @@
           <div class="pick">
             <button class="primary" disabled={busyOvpn || !ovpnConf.trim()} on:click={() => saveOvpnConf()}>{$t('settings.vpnSave')}</button>
             <button disabled={busyOvpn} on:click={importOvpnFiles}>{$t('settings.ovpnImport')}</button>
-            <button class="danger" disabled={busyOvpn || !$vpn?.openvpn.configured} on:click={removeOvpn}>{$t('settings.ovpnDelete')}</button>
+            <button class="danger" disabled={busyOvpn || !($vpn?.openvpn.configured || $vpn?.openvpn.leftover)} on:click={removeOvpn}
+              >{$t('settings.ovpnDelete')}</button
+            >
           </div>
           <p class="muted small">{$t('settings.ovpnHelp')}</p>
         </fieldset>

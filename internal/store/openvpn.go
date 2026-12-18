@@ -175,6 +175,16 @@ func (s *Store) DeleteOpenVPN() error {
 	return nil
 }
 
+// OpenVPNLeftover dice si quedó el archivo de secretos de una versión de prueba anterior sin la
+// VPN (un borrado que no pudo con él): se puede volver a borrar.
+func (s *Store) OpenVPNLeftover() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	_, errConf := os.Stat(s.openVPNPath())
+	_, errLegacy := os.Stat(s.openVPNLegacySecretsPath())
+	return errors.Is(errConf, os.ErrNotExist) && errLegacy == nil
+}
+
 // openVPNKey lee la clave de los secretos del keyring. Con create, si no hay ninguna la crea; si hay
 // una o no se puede leer (el keyring falla), no: se pisaría la clave de lo ya cifrado.
 func openVPNKey(create bool) ([]byte, error) {
