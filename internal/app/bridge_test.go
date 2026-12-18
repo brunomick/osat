@@ -170,7 +170,7 @@ func TestBridgeCodexConfig(t *testing.T) {
 		"[mcp_servers.osat]\n",
 		`url = "` + st.URL + `"`,
 		`http_headers = { "Authorization" = "Bearer ` + st.Token + `" }`,
-		"tool_timeout_sec = 150",
+		"tool_timeout_sec = 330",
 		`default_tools_approval_mode = "prompt"`,
 		"[mcp_servers.osat.tools.list_terminals]\napproval_mode = \"approve\"",
 		"[mcp_servers.osat.tools.read_terminal]\napproval_mode = \"approve\"",

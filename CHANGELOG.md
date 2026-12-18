@@ -13,6 +13,10 @@ Versión beta: trae cambios que todavía se están probando.
 - **VPN OpenVPN, junto a WireGuard**: en *Ajustes → VPN* se importa el `.ovpn` junto con los archivos que nombra (`ca.crt`, `cliente.crt`, `cliente.key`, `cliente.p12`, `ta.key`…) o un `.ovpn` con todo adentro, y se completan usuario y contraseña si los pide. Funciona por UDP o TCP, con certificado de cliente (en PEM o en un `.p12` sin contraseña) y/o usuario y contraseña, y con `tls-auth`, `tls-crypt` o `tls-crypt-v2`. Si el `.ovpn` trae `verify-x509-name`, osat comprueba que el servidor sea ese antes de mandarle el usuario y la contraseña. Como WireGuard, es solo para osat: no instala drivers ni toca la red del equipo. Las claves privadas y la contraseña se guardan cifradas. Si el servidor deja de contestar o pide renegociar las claves, osat se vuelve a conectar solo (con la misma IP, las conexiones abiertas siguen).
 - **Con WireGuard y OpenVPN configuradas**, el escudo de la barra lateral pregunta cuál activar en un menú; se usa una por vez. En *Ajustes → VPN* se elige cuál está activa.
 
+### Agregado
+
+- **La IA puede subir y bajar archivos** por el puente MCP: `upload_file` sube archivos o carpetas de tu PC al servidor de una terminal SSH compartida y `download_file` los baja a tu PC (de entrada, a *Descargas*). Piden permiso como `run_command`, se ven y se cancelan en el panel de transferencias y nunca pisan nada sin preguntarte: si algo ya existe, la IA te avisa y pregunta si reemplazarlo u omitirlo. Lo que la IA mueve en un pedido tiene un límite que elegís en *Configuración → Puente MCP* (10 GB de entrada); tus transferencias no tienen límite. Si usás Codex, volvé a copiar su bloque: ahora espera hasta 330 s por herramienta.
+
 ## [1.4.2] - 2026-12-03
 
 Trae todo lo de las betas 1.4.0-beta.1 y 1.4.1-beta.1 (credenciales propias y gateway por defecto para RDP, instalar en Windows con un comando, pantalla completa con `F11`, ícono de la página en las pestañas de sitios, "Reemplazar clave y conectar" con el `known_hosts` de OpenSSH, destinos locales directos con la VPN) y además:

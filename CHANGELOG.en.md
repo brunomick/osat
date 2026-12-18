@@ -13,6 +13,10 @@ Beta version: it brings changes that are still being tested.
 - **OpenVPN VPN, alongside WireGuard**: in *Settings → VPN* you import the `.ovpn` together with the files it names (`ca.crt`, `client.crt`, `client.key`, `client.p12`, `ta.key`…) or a `.ovpn` with everything inside, and fill in the username and password if it asks for them. It works over UDP or TCP, with a client certificate (in PEM or in a `.p12` without a password) and/or username and password, and with `tls-auth`, `tls-crypt` or `tls-crypt-v2`. If the `.ovpn` has `verify-x509-name`, osat checks the server is that one before sending it the username and password. Like WireGuard, it's for osat only: it installs no drivers and doesn't touch the computer's network. Private keys and the password are stored encrypted. If the server stops answering or asks to renegotiate the keys, osat reconnects by itself (with the same IP, open connections carry on).
 - **With both WireGuard and OpenVPN configured**, the shield in the sidebar asks which one to turn on in a menu; only one is used at a time. *Settings → VPN* picks the active one.
 
+### Added
+
+- **The AI can upload and download files** through the MCP bridge: `upload_file` uploads files or folders from your PC to the server of a shared SSH terminal and `download_file` brings them to your PC (to *Downloads* by default). They ask for permission like `run_command`, show up and can be canceled in the transfers panel, and never overwrite anything without asking you: if something already exists, the AI tells you and asks whether to replace or skip it. What the AI moves in one request has a limit you choose in *Settings → MCP bridge* (10 GB by default); your own transfers have no limit. If you use Codex, copy its block again: it now waits up to 330 s per tool.
+
 ## [1.4.2] - 2026-12-03
 
 It brings everything in the 1.4.0-beta.1 and 1.4.1-beta.1 betas (separate credentials and a default gateway for RDP, installing on Windows with one command, full screen with `F11`, the page icon in site tabs, "Replace key and connect" with OpenSSH's `known_hosts`, local destinations going out directly with the VPN) and also:

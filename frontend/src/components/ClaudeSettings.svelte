@@ -27,6 +27,16 @@
 
   const setMode = (mode: BridgeMode) => $bridge.mode !== mode && run(() => api.bridgeSetMode(mode))
 
+  // Límite de las transferencias de la IA, en GB: se guarda al salir del campo.
+  let maxGB: number | null = null
+  $: if (maxGB === null && $bridge.maxTransferGB) maxGB = $bridge.maxTransferGB
+
+  async function saveMax() {
+    const gb = Math.min(10000, Math.max(1, Math.round(Number(maxGB) || 0)))
+    if (gb !== $bridge.maxTransferGB) await run(() => api.bridgeSetMaxTransfer(gb))
+    maxGB = $bridge.maxTransferGB
+  }
+
   async function newToken() {
     const ok = await confirmDialog({
       title: tr('bridge.tokenTitle'),
@@ -126,6 +136,15 @@
           {$t('bridge.autoWarn')}
         </p>
       {/if}
+
+      <div class="field">
+        <span class="lbl">{$t('bridge.maxXferLabel')}</span>
+        <label class="row gb">
+          <input class="mono" type="number" min="1" max="10000" step="1" bind:value={maxGB} disabled={busy} on:change={saveMax} />
+          <span>GB</span>
+        </label>
+        <p class="muted small">{$t('bridge.maxXferNote')}</p>
+      </div>
 
       {#if client === 'opencode'}
       <div class="field">
@@ -242,5 +261,11 @@
   .row {
     display: flex;
     gap: 8px;
+  }
+  .gb {
+    align-items: center;
+  }
+  .gb input {
+    width: 90px;
   }
 </style>

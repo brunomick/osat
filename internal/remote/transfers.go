@@ -367,6 +367,12 @@ func (m *Manager) Upload(sessionID string, localPaths []string, remoteDir, polic
 	if err != nil {
 		return nil, err
 	}
+	return m.upload(sessionID, cl, localPaths, remoteDir, policy)
+}
+
+// upload es Upload por un cliente SFTP dado (el de una pestaña SFTP o el de una terminal, ver aitransfer.go).
+func (m *Manager) upload(sessionID string, cl *sftp.Client, localPaths []string, remoteDir, policy string) ([]string, error) {
+	var err error
 	stats := make([]os.FileInfo, len(localPaths))
 	names := make([]string, len(localPaths))
 	for i, lp := range localPaths {
@@ -459,6 +465,12 @@ func (m *Manager) Download(sessionID string, remotePaths []string, localDir, pol
 	if err != nil {
 		return nil, err
 	}
+	return m.download(sessionID, cl, remotePaths, localDir, policy)
+}
+
+// download es Download por un cliente SFTP dado (ver upload).
+func (m *Manager) download(sessionID string, cl *sftp.Client, remotePaths []string, localDir, policy string) ([]string, error) {
+	var err error
 	stats := make([]os.FileInfo, len(remotePaths))
 	names := make([]string, len(remotePaths))
 	for i, rp := range remotePaths {

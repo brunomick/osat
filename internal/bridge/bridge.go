@@ -13,6 +13,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,6 +44,53 @@ type Terminals interface {
 	TerminalRun(id, command string, timeout time.Duration) (output string, timedOut bool, err error)
 	// TerminalReady dice si la terminal está en un prompt de shell (no dentro de vim, less, un cliente de base de datos...).
 	TerminalReady(id string) error
+
+	// TerminalUpload y TerminalDownload transfieren archivos entre esta PC y el servidor de una
+	// terminal SSH compartida. onConflict: "ask" (o vacío; si algo ya existe en el destino no se
+	// transfiere nada y se devuelve *ConflictError), "overwrite" o "skip". maxBytes: el total máximo
+	// (0 = sin límite). Devuelven los ids de las transferencias que arrancaron.
+	TerminalUpload(id string, localPaths []string, remoteDir, onConflict string, maxBytes int64) ([]string, error)
+	TerminalDownload(id string, remotePaths []string, localDir, onConflict string, maxBytes int64) ([]string, error)
+	// TransferStates devuelve el estado de esas transferencias (las que ya no existen se omiten).
+	TransferStates(ids []string) []TransferState
+}
+
+// TransferState es el estado de una transferencia de archivos.
+type TransferState struct {
+	ID        string
+	Name      string
+	Direction string // "up" o "down"
+	Source    string
+	Target    string
+	Status    string // queued, running, done, error, canceled
+	Error     string
+	Total     int64
+	Done      int64
+}
+
+func (t TransferState) finished() bool {
+	return t.Status == "done" || t.Status == "error" || t.Status == "canceled"
+}
+
+// ConflictError: algunos destinos ya existen y no se transfirió nada.
+type ConflictError struct{ Names []string }
+
+func (e *ConflictError) Error() string {
+	return "already exist at the destination: " + strings.Join(e.Names, ", ")
+}
+
+// FormatBytes escribe un tamaño para leerlo (1.5 GB).
+func FormatBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return strconv.FormatInt(n, 10) + " B"
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return strconv.FormatFloat(float64(n)/float64(div), 'f', 1, 64) + " " + string("KMGTPE"[exp]) + "B"
 }
 
 // Server es el servidor MCP.
@@ -51,6 +100,8 @@ type Server struct {
 	// (ver SetAuto). Cambia lo que se le dice al modelo y que no se le exija
 	// explicar cada comando; el permiso en sí lo pide (o no) Claude Code.
 	auto atomic.Bool
+	// maxTransfer: el total máximo, en bytes, de lo que se sube o baja en una llamada (0 = sin límite).
+	maxTransfer atomic.Int64
 
 	mu    sync.Mutex
 	srv   *http.Server
@@ -65,10 +116,19 @@ func New(t Terminals) *Server { return &Server{terms: t} }
 // aprobación) y las instrucciones lo dicen.
 func (s *Server) SetAuto(on bool) { s.auto.Store(on) }
 
+// SetMaxTransfer fija el total máximo, en bytes, de una subida o bajada (0 = sin límite).
+func (s *Server) SetMaxTransfer(n int64) { s.maxTransfer.Store(n) }
+
+// transferWait es cuánto espera upload_file/download_file a que terminen antes de devolver los ids.
+var transferWait = 5 * time.Minute
+
+// transferPoll es cada cuánto se mira si terminaron.
+var transferPoll = 500 * time.Millisecond
+
 // instructions es lo que ve el modelo al conectarse.
 func (s *Server) instructions() string {
 	const head = "These are terminals the user opened in osat and explicitly shared with you; they may be production servers or shells on the user's own PC. Use list_terminals first. "
-	const tail = "To drive an interactive program running in a terminal (a TUI such as opencode, vim or a database client), use read_terminal to see its screen and send_input to type into it. " + mongoNote
+	const tail = "To drive an interactive program running in a terminal (a TUI such as opencode, vim or a database client), use read_terminal to see its screen and send_input to type into it. " + fileNote + mongoNote
 	if s.auto.Load() {
 		return head + "The user has allowed you to run anything in them without asking each time, so run_command, send_input and interrupt do not need approval or an explanation. " +
 			"That does not widen what you were asked to do: only do what the user asked for, and be careful with anything destructive. " + tail
@@ -76,6 +136,10 @@ func (s *Server) instructions() string {
 	return head + "To inspect, use run_readonly_command (no approval needed; osat only accepts commands it can verify are read-only). " +
 		"run_command, send_input and interrupt change things and the user is asked to approve each one: before calling them, explain in your message what the command does and why, and fill in what_it_does and why. Only do what the user asked for. " + tail
 }
+
+// fileNote explica upload_file y download_file.
+const fileNote = "To move files between the user's PC and the server of an SSH terminal, use upload_file and download_file (never cat, base64 or scp typed into the terminal); only transfer the files the user asked for. " +
+	"They never overwrite on their own: if something already exists at the destination they transfer nothing and tell you what; then tell the user and ask whether to overwrite or skip those, and call again with on_conflict. "
 
 // mongoNote explica las terminales "mongo": mongosh, no una shell del sistema.
 const mongoNote = "Terminals of kind mongo run mongosh (the MongoDB Shell, JavaScript) connected to a database, not a system shell: " +
@@ -305,8 +369,8 @@ var idProp = obj{"type": "string", "description": "Terminal id from list_termina
 // de permisos (mcp__osat__<nombre>): las de solo lectura se pueden permitir de
 // una vez; las demás conviene dejarlas en "ask".
 var (
-	ReadOnlyTools = []string{"list_terminals", "read_terminal", "run_readonly_command"}
-	ChangeTools   = []string{"run_command", "send_input", "interrupt"}
+	ReadOnlyTools = []string{"list_terminals", "read_terminal", "run_readonly_command", "transfer_status"}
+	ChangeTools   = []string{"run_command", "send_input", "interrupt", "upload_file", "download_file"}
 )
 
 // ReadOnlyHint / change hints (MCP annotations).
@@ -411,6 +475,53 @@ var toolDefs = []obj{
 		},
 		"annotations": hintChange,
 	},
+	{
+		"name": "upload_file",
+		"description": "Upload files or folders from the user's PC (where osat runs) to a folder on the server of a shared SSH terminal, over that terminal's SSH connection (SFTP). Only upload what the user asked for. " +
+			"The user is asked to approve every call: FIRST say in your reply which files go where and why, and fill in what_it_does and why. " +
+			"Nothing is overwritten unless on_conflict is overwrite: with the default (ask), if any item already exists in remote_dir nothing is uploaded and you get the list; tell the user and ask whether to overwrite or skip them, then call again. " +
+			"Waits up to 5 minutes for the upload to finish; if it has not, returns the transfer ids to follow with transfer_status. The user also sees it in osat's transfers panel and can cancel it there.",
+		"inputSchema": obj{
+			"type":     "object",
+			"required": []string{"id", "local_paths", "remote_dir", "what_it_does", "why"},
+			"properties": props(obj{
+				"local_paths": obj{"type": "array", "items": obj{"type": "string"}, "description": "Absolute paths of files or folders on the user's PC (for example C:\\Users\\me\\report.pdf). Folders are uploaded with everything inside."},
+				"remote_dir":  obj{"type": "string", "description": "Existing folder on the server to put them in. Absolute, or relative to the home folder (~/ also works)."},
+				"on_conflict": obj{"type": "string", "enum": []string{"ask", "overwrite", "skip"}, "description": "What to do with items that already exist in remote_dir: ask (default: upload nothing and report them), overwrite (only after the user said so) or skip (upload the rest)."},
+			}, true),
+		},
+		"annotations": hintChange,
+	},
+	{
+		"name": "download_file",
+		"description": "Download files or folders from the server of a shared SSH terminal to a folder on the user's PC (where osat runs), over that terminal's SSH connection (SFTP). Only download what the user asked for. " +
+			"The user is asked to approve every call: FIRST say in your reply which files go where and why, and fill in what_it_does and why. " +
+			"Nothing is overwritten unless on_conflict is overwrite: with the default (ask), if any item already exists in local_dir nothing is downloaded and you get the list; tell the user and ask whether to overwrite or skip them, then call again. " +
+			"Waits up to 5 minutes for the download to finish; if it has not, returns the transfer ids to follow with transfer_status. The user also sees it in osat's transfers panel and can cancel it there.",
+		"inputSchema": obj{
+			"type":     "object",
+			"required": []string{"id", "remote_paths", "what_it_does", "why"},
+			"properties": props(obj{
+				"remote_paths": obj{"type": "array", "items": obj{"type": "string"}, "description": "Paths of files or folders on the server. Absolute, or relative to the home folder (~/ also works). Folders are downloaded with everything inside."},
+				"local_dir":    obj{"type": "string", "description": "Absolute path of the folder on the user's PC to put them in; it is created if missing. Default: the user's Downloads folder."},
+				"on_conflict":  obj{"type": "string", "enum": []string{"ask", "overwrite", "skip"}, "description": "What to do with items that already exist in local_dir: ask (default: download nothing and report them), overwrite (only after the user said so) or skip (download the rest)."},
+			}, true),
+		},
+		"annotations": hintChange,
+	},
+	{
+		"name":        "transfer_status",
+		"description": "Show the progress of file transfers started with upload_file or download_file that were still running when those returned.",
+		"inputSchema": obj{
+			"type":     "object",
+			"required": []string{"transfer_ids"},
+			"properties": obj{
+				"transfer_ids": obj{"type": "array", "items": obj{"type": "string"}, "description": "Transfer ids returned by upload_file or download_file."},
+				"wait_seconds": obj{"type": "integer", "description": "Wait up to this long for them to finish before answering (default 0, max 300)."},
+			},
+		},
+		"annotations": hintRead,
+	},
 }
 
 // minExplain es el largo mínimo (sin espacios de los costados) de las
@@ -429,14 +540,21 @@ func (s *Server) needExplain(what, why string) error {
 
 func (s *Server) callTool(name string, raw json.RawMessage) (string, error) {
 	var a struct {
-		ID             string `json:"id"`
-		Lines          int    `json:"lines"`
-		Command        string `json:"command"`
-		TimeoutSeconds int    `json:"timeout_seconds"`
-		Text           string `json:"text"`
-		PressEnter     bool   `json:"press_enter"`
-		WhatItDoes     string `json:"what_it_does"`
-		Why            string `json:"why"`
+		ID             string   `json:"id"`
+		Lines          int      `json:"lines"`
+		Command        string   `json:"command"`
+		TimeoutSeconds int      `json:"timeout_seconds"`
+		Text           string   `json:"text"`
+		PressEnter     bool     `json:"press_enter"`
+		WhatItDoes     string   `json:"what_it_does"`
+		Why            string   `json:"why"`
+		LocalPaths     []string `json:"local_paths"`
+		RemotePaths    []string `json:"remote_paths"`
+		RemoteDir      string   `json:"remote_dir"`
+		LocalDir       string   `json:"local_dir"`
+		OnConflict     string   `json:"on_conflict"`
+		TransferIDs    []string `json:"transfer_ids"`
+		WaitSeconds    int      `json:"wait_seconds"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -527,6 +645,97 @@ func (s *Server) callTool(name string, raw json.RawMessage) (string, error) {
 			return "", err
 		}
 		return "sent Ctrl+C", nil
+	case "upload_file", "download_file":
+		if err := s.needExplain(a.WhatItDoes, a.Why); err != nil {
+			return "", err
+		}
+		var ids []string
+		var err error
+		asked := len(a.LocalPaths)
+		if name == "upload_file" {
+			ids, err = s.terms.TerminalUpload(a.ID, a.LocalPaths, a.RemoteDir, a.OnConflict, s.maxTransfer.Load())
+		} else {
+			asked = len(a.RemotePaths)
+			dir := a.LocalDir
+			if strings.TrimSpace(dir) == "" {
+				home, herr := os.UserHomeDir()
+				if herr != nil {
+					return "", errors.New("local_dir is required: the Downloads folder could not be found")
+				}
+				dir = filepath.Join(home, "Downloads")
+			}
+			ids, err = s.terms.TerminalDownload(a.ID, a.RemotePaths, dir, a.OnConflict, s.maxTransfer.Load())
+		}
+		var ce *ConflictError
+		if errors.As(err, &ce) {
+			return "", fmt.Errorf("nothing was transferred: these already exist at the destination: %s. "+
+				"Tell the user and ask whether to overwrite them or skip them, then call again with on_conflict overwrite or skip. Do not overwrite without their answer",
+				strings.Join(ce.Names, ", "))
+		}
+		if err != nil {
+			return "", err
+		}
+		var b strings.Builder
+		if skipped := asked - len(ids); skipped > 0 {
+			fmt.Fprintf(&b, "Skipped %d item(s) that already existed at the destination.\n", skipped)
+		}
+		if len(ids) == 0 {
+			return strings.TrimSpace(b.String() + "Nothing to transfer."), nil
+		}
+		b.WriteString(s.waitTransfers(ids, transferWait))
+		return b.String(), nil
+	case "transfer_status":
+		if len(a.TransferIDs) == 0 {
+			return "", errors.New("transfer_ids is empty")
+		}
+		wait := time.Duration(min(max(a.WaitSeconds, 0), 300)) * time.Second
+		return s.waitTransfers(a.TransferIDs, wait), nil
 	}
 	return "", errUnknownTool
+}
+
+// waitTransfers espera hasta wait a que terminen las transferencias ids y describe cómo quedaron.
+func (s *Server) waitTransfers(ids []string, wait time.Duration) string {
+	deadline := time.Now().Add(wait)
+	states := s.terms.TransferStates(ids)
+	for !allFinished(states) && time.Now().Before(deadline) {
+		time.Sleep(transferPoll)
+		states = s.terms.TransferStates(ids)
+	}
+	if len(states) == 0 {
+		return "Those transfers no longer exist (the user may have cleared them from the transfers panel)."
+	}
+	var b strings.Builder
+	var pending []string
+	for _, t := range states {
+		arrow := t.Source + " -> " + t.Target
+		switch t.Status {
+		case "done":
+			fmt.Fprintf(&b, "done: %s (%s)\n", arrow, FormatBytes(t.Total))
+		case "error":
+			fmt.Fprintf(&b, "FAILED: %s: %s\n", arrow, t.Error)
+		case "canceled":
+			fmt.Fprintf(&b, "canceled (by the user or because the terminal was closed): %s\n", arrow)
+		default:
+			pct := 0
+			if t.Total > 0 {
+				pct = int(t.Done * 100 / t.Total)
+			}
+			fmt.Fprintf(&b, "%s: %s, %d%% (%s of %s), id=%s\n", t.Status, arrow, pct, FormatBytes(t.Done), FormatBytes(t.Total), t.ID)
+			pending = append(pending, t.ID)
+		}
+	}
+	if len(pending) > 0 {
+		b.WriteString("Still in progress; it keeps going in osat. Follow it with transfer_status and these transfer_ids: " + strings.Join(pending, ", "))
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func allFinished(states []TransferState) bool {
+	for _, t := range states {
+		if !t.finished() {
+			return false
+		}
+	}
+	return true
 }

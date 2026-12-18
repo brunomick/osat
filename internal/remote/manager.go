@@ -174,6 +174,12 @@ type Session struct {
 
 	noShell atomic.Bool // el servidor no deja ejecutar comandos (ver Copy)
 
+	// Canal SFTP de una terminal SSH para las transferencias que pide el puente MCP (ver
+	// aitransfer.go): se abre la primera vez y se cierra con la terminal.
+	xferMu     sync.Mutex
+	xferSFTP   *sftp.Client
+	xferClosed bool
+
 	tmuxID string   // la sesión de tmux de una shell persistente (ver tmuxterm.go)
 	tmux   *tmuxCtl // shell persistente en modo control (ver tmuxterm.go); las teclas y el tamaño van por acá
 
@@ -752,6 +758,7 @@ func (m *Manager) Close(id string) {
 		if s.sftp != nil {
 			s.sftp.Close()
 		}
+		s.closeTransferSFTP()
 		if s.shared != nil {
 			s.shared.release()
 		}

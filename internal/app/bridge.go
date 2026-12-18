@@ -33,7 +33,25 @@ type bridgeSettings struct {
 	// Mode: "ask" (lo que solo lee corre sin preguntar y lo demás pide permiso) o
 	// "auto" (sin permisos: Claude corre lo que quiera). Vacío = "ask".
 	Mode string `json:"mode,omitempty"`
+	// MaxTransferGB es el total máximo, en GB, de lo que la IA sube o baja en una llamada
+	// (upload_file, download_file). 0 = el de siempre (defaultMaxTransferGB). No limita las
+	// transferencias que hace el usuario.
+	MaxTransferGB int `json:"maxTransferGB,omitempty"`
 }
+
+const (
+	defaultMaxTransferGB = 10
+	maxMaxTransferGB     = 10000
+)
+
+func (s bridgeSettings) maxTransferGB() int {
+	if s.MaxTransferGB <= 0 {
+		return defaultMaxTransferGB
+	}
+	return s.MaxTransferGB
+}
+
+func (s bridgeSettings) maxTransferBytes() int64 { return int64(s.maxTransferGB()) << 30 }
 
 const (
 	bridgeModeAsk  = "ask"
@@ -51,7 +69,9 @@ type BridgeStatus struct {
 	Token         string `json:"token"`
 	// Mode es "ask" o "auto" (ver bridgeSettings); Permissions sigue al modo.
 	Mode string `json:"mode"`
-	URL  string `json:"url"`
+	// MaxTransferGB es el límite de lo que la IA sube o baja en una llamada.
+	MaxTransferGB int    `json:"maxTransferGB"`
+	URL           string `json:"url"`
 	// Command agrega este puente a Claude Code.
 	Command string `json:"command"`
 	// Permissions son las reglas de permisos para Claude Code: lo que solo lee se
@@ -123,7 +143,7 @@ func opencodeConfig(url, token string, auto bool) string {
 // codexConfig arma el bloque para ~/.codex/config.toml. Codex no acepta un
 // token suelto para servidores HTTP (bearer_token es solo de stdio), así que va
 // como header fijo. Su tiempo por defecto por herramienta (60 s) no alcanza
-// para run_command, que espera hasta 120 s. La aprobación: el default del
+// para run_command, que espera hasta 120 s, ni para upload_file/download_file, que esperan hasta 5 min. La aprobación: el default del
 // servidor es "prompt" (pregunta siempre) y lo que solo lee va en "approve"; en
 // modo auto, todo en "approve".
 func codexConfig(url, token string, auto bool) string {
@@ -136,7 +156,7 @@ func codexConfig(url, token string, auto bool) string {
 	fmt.Fprintf(&b, "[mcp_servers.%s]\n", mcpName)
 	fmt.Fprintf(&b, "url = %s\n", q(url))
 	fmt.Fprintf(&b, "http_headers = { \"Authorization\" = %s }\n", q("Bearer "+token))
-	b.WriteString("tool_timeout_sec = 150\n")
+	b.WriteString("tool_timeout_sec = 330\n")
 	fmt.Fprintf(&b, "default_tools_approval_mode = %s\n", mode)
 	if !auto {
 		for _, t := range bridge.ReadOnlyTools {
@@ -165,6 +185,7 @@ func (a *App) initBridge(dir string) {
 	}
 	a.bridge = b
 	b.srv.SetAuto(b.set.auto())
+	b.srv.SetMaxTransfer(b.set.maxTransferBytes())
 	if b.set.Enabled {
 		if err := b.start(bridgeStartWait); err != nil {
 			slog.Warn("puente MCP: no se pudo encender", "err", err)
@@ -239,7 +260,7 @@ func (b *bridgeState) status() BridgeStatus {
 	}
 	on, port := b.srv.Running()
 	if !on {
-		return BridgeStatus{Port: b.set.Port, PreferredPort: b.set.Port, Mode: mode}
+		return BridgeStatus{Port: b.set.Port, PreferredPort: b.set.Port, Mode: mode, MaxTransferGB: b.set.maxTransferGB()}
 	}
 	url := fmt.Sprintf("http://127.0.0.1:%d/mcp", port)
 	return BridgeStatus{
@@ -248,6 +269,7 @@ func (b *bridgeState) status() BridgeStatus {
 		PreferredPort:  b.set.Port,
 		Token:          b.set.Token,
 		Mode:           mode,
+		MaxTransferGB:  b.set.maxTransferGB(),
 		URL:            url,
 		Command:        fmt.Sprintf(`claude mcp add --transport http %s %s --header "Authorization: Bearer %s"`, mcpName, url, b.set.Token),
 		Permissions:    permissionRules(b.set.auto()),
@@ -299,6 +321,19 @@ func (a *App) BridgeSetMode(mode string) (BridgeStatus, error) {
 	defer b.mu.Unlock()
 	b.set.Mode = mode
 	b.srv.SetAuto(b.set.auto())
+	return b.status(), b.save()
+}
+
+// BridgeSetMaxTransfer fija el límite, en GB, de lo que la IA sube o baja en una llamada.
+func (a *App) BridgeSetMaxTransfer(gb int) (BridgeStatus, error) {
+	if gb < 1 || gb > maxMaxTransferGB {
+		return a.BridgeStatus(), fmt.Errorf("el límite tiene que ser de 1 a %d GB", maxMaxTransferGB)
+	}
+	b := a.bridge
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.set.MaxTransferGB = gb
+	b.srv.SetMaxTransfer(b.set.maxTransferBytes())
 	return b.status(), b.save()
 }
 

@@ -99,6 +99,8 @@ export interface BridgeStatus {
   /** "ask": lo que solo lee corre sin preguntar y lo demás pide permiso; "auto": sin permisos, Claude corre lo que quiera. */
   mode: BridgeMode
   url: string
+  /** Lo máximo, en GB, que la IA sube o baja en una llamada (upload_file, download_file). */
+  maxTransferGB: number
   /** Comando para agregarlo a Claude Code. */
   command: string
   /** Reglas de permisos (JSON) para settings.json de Claude Code, según el modo. */
@@ -866,6 +868,8 @@ export const api = {
   bridgeSetEnabled: (on: boolean): Promise<BridgeStatus> => app().BridgeSetEnabled(on),
   /** Cambia el modo de permisos; las reglas del panel siguen al modo. */
   bridgeSetMode: (mode: BridgeMode): Promise<BridgeStatus> => app().BridgeSetMode(mode),
+  /** Límite, en GB, de lo que la IA sube o baja en una llamada (1 a 10000). */
+  bridgeSetMaxTransfer: (gb: number): Promise<BridgeStatus> => app().BridgeSetMaxTransfer(gb),
   /** El token anterior deja de valer. */
   bridgeNewToken: (): Promise<BridgeStatus> => app().BridgeNewToken(),
   /** Comparte la terminal con Claude Code (necesita el puente encendido), o deja de compartirla. */

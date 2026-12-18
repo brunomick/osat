@@ -1256,6 +1256,8 @@
     "modeAutoBold": "Sin permisos",
     "modeAutoRest": ": la IA corre lo que quiera en las terminales que compartas, sin preguntarte.",
     "autoWarn": "En este modo la IA puede escribir y ejecutar cualquier cosa en las terminales compartidas, sin que lo apruebes: en un servidor de producción o en una terminal de esta PC (con tus archivos y tus claves) puede borrar o cambiar lo que sea. Compartí solo lo que quieras darle.",
+    "maxXferLabel": "Límite por transferencia de la IA",
+    "maxXferNote": "Lo máximo que la IA puede subir o bajar en un pedido (upload_file, download_file), sumando todos los archivos. Las transferencias que hacés vos no tienen límite.",
     "permsAuto": "Permisos para este modo: Claude Code puede usar todas las herramientas sin preguntar.",
     "permsAsk": "Permisos recomendados: lo que solo lee corre sin preguntar; todo lo demás pide tu permiso.",
     "copyPerms": "Copiar permisos",

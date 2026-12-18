@@ -188,7 +188,7 @@ func TestInitializeToolsListAndNotifications(t *testing.T) {
 			t.Errorf("herramienta incompleta: %v", tl)
 		}
 	}
-	if strings.Join(names, ",") != "list_terminals,read_terminal,run_readonly_command,run_command,send_input,interrupt" {
+	if strings.Join(names, ",") != "list_terminals,read_terminal,run_readonly_command,run_command,send_input,interrupt,upload_file,download_file,transfer_status" {
 		t.Fatalf("herramientas: %v", names)
 	}
 	if r = call(t, url, "no/existe", nil); r.Error == nil || r.Error.Code != -32601 {
@@ -416,5 +416,167 @@ func TestStopAndTokenChange(t *testing.T) {
 	}
 	if _, err := http.Get(url); err == nil {
 		t.Fatal("apagado no debería aceptar conexiones")
+	}
+}
+
+// ---- transferencias ----
+
+type xferCall struct {
+	dir        string // "up" o "down"
+	id         string
+	paths      []string
+	dest       string
+	onConflict string
+	max        int64
+}
+
+// fakeXfer agrega las transferencias a fakeTerms: las que se arrancan quedan en states.
+type fakeXfer struct {
+	fakeTerms
+	calls    []xferCall
+	conflict []string // si no es nil, TerminalUpload/Download devuelven *ConflictError
+	ids      []string
+	states   map[string]TransferState
+}
+
+func (f *fakeXfer) TerminalUpload(id string, paths []string, dir, onConflict string, max int64) ([]string, error) {
+	return f.start("up", id, paths, dir, onConflict, max)
+}
+
+func (f *fakeXfer) TerminalDownload(id string, paths []string, dir, onConflict string, max int64) ([]string, error) {
+	return f.start("down", id, paths, dir, onConflict, max)
+}
+
+func (f *fakeXfer) start(dir, id string, paths []string, dest, onConflict string, max int64) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.check(id); err != nil {
+		return nil, err
+	}
+	f.calls = append(f.calls, xferCall{dir, id, paths, dest, onConflict, max})
+	if f.conflict != nil && onConflict != "overwrite" && onConflict != "skip" {
+		return nil, &ConflictError{Names: f.conflict}
+	}
+	return f.ids, nil
+}
+
+func (f *fakeXfer) TransferStates(ids []string) []TransferState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []TransferState
+	for _, id := range ids {
+		if st, ok := f.states[id]; ok {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+func (f *fakeTerms) TerminalUpload(string, []string, string, string, int64) ([]string, error) {
+	return nil, errors.New("sin transferencias")
+}
+
+func (f *fakeTerms) TerminalDownload(string, []string, string, string, int64) ([]string, error) {
+	return nil, errors.New("sin transferencias")
+}
+
+func (f *fakeTerms) TransferStates([]string) []TransferState { return nil }
+
+func startXfer(t *testing.T, fx *fakeXfer) (*Server, string) {
+	t.Helper()
+	s := New(fx)
+	if err := s.Start(0, token); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Stop)
+	_, port := s.Running()
+	return s, fmt.Sprintf("http://127.0.0.1:%d/mcp", port)
+}
+
+func fastTransfers(t *testing.T, wait time.Duration) {
+	t.Helper()
+	oldWait, oldPoll := transferWait, transferPoll
+	transferWait, transferPoll = wait, 5*time.Millisecond
+	t.Cleanup(func() { transferWait, transferPoll = oldWait, oldPoll })
+}
+
+func TestUploadNeedsAnExplanationAndPassesTheLimit(t *testing.T) {
+	fastTransfers(t, time.Second)
+	fx := &fakeXfer{ids: []string{"x1"}, states: map[string]TransferState{
+		"x1": {ID: "x1", Source: `C:\a\r.pdf`, Target: "/srv/r.pdf", Status: "done", Total: 2048, Done: 2048},
+	}}
+	s, url := startXfer(t, fx)
+	s.SetMaxTransfer(10 << 30)
+
+	if text, isErr := tool(t, url, "upload_file", map[string]any{"id": "t1", "local_paths": []string{`C:\a\r.pdf`}, "remote_dir": "/srv"}); !isErr || !strings.Contains(text, "what_it_does") {
+		t.Fatalf("sin explicación: %q %v", text, isErr)
+	}
+	if len(fx.calls) != 0 {
+		t.Fatal("subió sin explicación")
+	}
+	text, isErr := tool(t, url, "upload_file", map[string]any{"id": "t1", "local_paths": []string{`C:\a\r.pdf`}, "remote_dir": "/srv", "what_it_does": what, "why": why})
+	if isErr || !strings.Contains(text, "done: C:\\a\\r.pdf -> /srv/r.pdf (2.0 KB)") {
+		t.Fatalf("subida: %q %v", text, isErr)
+	}
+	c := fx.calls[0]
+	if c.dir != "up" || c.dest != "/srv" || c.max != 10<<30 || c.onConflict != "" {
+		t.Fatalf("llamada: %+v", c)
+	}
+}
+
+func TestTransferConflictTransfersNothingAndSaysToAsk(t *testing.T) {
+	fastTransfers(t, time.Second)
+	fx := &fakeXfer{conflict: []string{"r.pdf", "logs"}, ids: []string{"x1", "x2"}, states: map[string]TransferState{
+		"x1": {ID: "x1", Status: "done"},
+		"x2": {ID: "x2", Status: "done"},
+	}}
+	_, url := startXfer(t, fx)
+	args := map[string]any{"id": "t1", "remote_paths": []string{"/srv/r.pdf", "/srv/logs"}, "local_dir": `C:\d`, "what_it_does": what, "why": why}
+	text, isErr := tool(t, url, "download_file", args)
+	if !isErr || !strings.Contains(text, "r.pdf, logs") || !strings.Contains(text, "overwrite") {
+		t.Fatalf("conflicto: %q %v", text, isErr)
+	}
+	args["on_conflict"] = "overwrite"
+	if text, isErr := tool(t, url, "download_file", args); isErr || !strings.HasPrefix(text, "done") {
+		t.Fatalf("pisando: %q %v", text, isErr)
+	}
+}
+
+func TestDownloadDefaultsToTheDownloadsFolder(t *testing.T) {
+	fastTransfers(t, time.Second)
+	fx := &fakeXfer{}
+	_, url := startXfer(t, fx)
+	text, isErr := tool(t, url, "download_file", map[string]any{"id": "t1", "remote_paths": []string{"x"}, "on_conflict": "skip", "what_it_does": what, "why": why})
+	if isErr || !strings.Contains(text, "Skipped 1") {
+		t.Fatalf("%q %v", text, isErr)
+	}
+	if !strings.HasSuffix(fx.calls[0].dest, "Downloads") {
+		t.Fatalf("destino: %q", fx.calls[0].dest)
+	}
+}
+
+func TestSlowTransferReturnsItsIDToFollow(t *testing.T) {
+	fastTransfers(t, 50*time.Millisecond)
+	fx := &fakeXfer{ids: []string{"x1"}, states: map[string]TransferState{
+		"x1": {ID: "x1", Source: "a", Target: "b", Status: "running", Total: 400, Done: 100},
+	}}
+	_, url := startXfer(t, fx)
+	text, isErr := tool(t, url, "upload_file", map[string]any{"id": "t1", "local_paths": []string{"a"}, "remote_dir": "/", "what_it_does": what, "why": why})
+	if isErr || !strings.Contains(text, "running: a -> b, 25%") || !strings.Contains(text, "transfer_status") || !strings.Contains(text, "x1") {
+		t.Fatalf("%q %v", text, isErr)
+	}
+	fx.mu.Lock()
+	fx.states["x1"] = TransferState{ID: "x1", Source: "a", Target: "b", Status: "error", Error: "se cortó"}
+	fx.mu.Unlock()
+	if text, isErr := tool(t, url, "transfer_status", map[string]any{"transfer_ids": []string{"x1"}}); isErr || text != "FAILED: a -> b: se cortó" {
+		t.Fatalf("%q %v", text, isErr)
+	}
+}
+
+func TestFormatBytes(t *testing.T) {
+	for n, want := range map[int64]string{0: "0 B", 1023: "1023 B", 1536: "1.5 KB", 10 << 30: "10.0 GB"} {
+		if got := FormatBytes(n); got != want {
+			t.Errorf("FormatBytes(%d) = %q, quiero %q", n, got, want)
+		}
 	}
 }
