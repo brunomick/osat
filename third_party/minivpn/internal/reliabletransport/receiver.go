@@ -47,18 +47,29 @@ func (ws *workersState) moveUpWorker() {
 				continue
 			}
 
-			// notify seen packet to the sender using the lateral channel.
+			// notify seen packet to the sender using the lateral channel. A control packet going
+			// to the tls layer is only ACKed if we keep it (or already have it): the peer forgets
+			// what we ACK.
 			seen := receiver.newIncomingPacketSeen(packet)
-			ws.incomingSeen <- seen
-
-			// TODO(ainghazal): drop a packet that is a replay (id <= lastConsumed, but != ACK...?)
+			inserted := true
+			if packet.Opcode == model.P_CONTROL_V1 {
+				inserted = receiver.MaybeInsertIncoming(packet)
+				if !inserted {
+					seen.id = optional.None[model.PacketID]() // still take its ACKs
+				}
+			}
+			select {
+			case ws.incomingSeen <- seen:
+			case <-ws.workersManager.ShouldShutdown():
+				return
+			}
 
 			// we only want to insert control packets going to the tls layer
 			if packet.Opcode != model.P_CONTROL_V1 {
 				continue
 			}
 
-			if inserted := receiver.MaybeInsertIncoming(packet); !inserted {
+			if !inserted {
 				// this packet was not inserted in the queue: we drop it
 				// TODO: add reason
 				ws.tracer.OnDroppedPacket(
@@ -145,6 +156,17 @@ func newReliableReceiver(logger model.Logger, ch chan incomingPacketSeen) *relia
 }
 
 func (r *reliableReceiver) MaybeInsertIncoming(p *model.Packet) bool {
+	// a retransmission of a packet we already passed up or already have: it takes no room (and it
+	// is ACKed again, the peer did not get our ACK)
+	if p.ID <= r.lastConsumed {
+		return true
+	}
+	for _, q := range r.incomingPackets {
+		if q.ID == p.ID {
+			return true
+		}
+	}
+
 	// we drop if at capacity, by default double the size of the outgoing buffer
 	if len(r.incomingPackets) >= RELIABLE_RECV_BUFFER_SIZE {
 		r.logger.Warnf("dropping packet, buffer full with len %v", len(r.incomingPackets))

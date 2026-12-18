@@ -138,6 +138,18 @@ func Test_DecodeOptionStringFromBytes(t *testing.T) {
 		},
 		want:    "aaaaa",
 		wantErr: nil,
+	}, {
+		name: "with valid input followed by trailing bytes",
+		args: args{
+			b: []byte{
+				0x00, 0x02, // length = 2
+				0x61,       // a
+				0x00,       // trailing zero
+				0x78, 0x79, // xy (padding after the field)
+			},
+		},
+		want:    "a",
+		wantErr: nil,
 	}}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

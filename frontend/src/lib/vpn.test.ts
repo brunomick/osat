@@ -5,14 +5,15 @@ import type { VpnInfo, VpnKind } from './api'
 const m = vi.hoisted(() => ({
   vpnSetActive: vi.fn(),
   vpnGet: vi.fn(),
+  openVpnDelete: vi.fn(),
   openAppTab: vi.fn(),
   toast: vi.fn(),
 }))
 
-vi.mock('./api', () => ({ api: { vpnSetActive: m.vpnSetActive, vpnGet: m.vpnGet }, errorText: String }))
+vi.mock('./api', () => ({ api: { vpnSetActive: m.vpnSetActive, vpnGet: m.vpnGet, openVpnDelete: m.openVpnDelete }, errorText: String }))
 vi.mock('./stores', () => ({ openAppTab: m.openAppTab, settingsSection: { set: vi.fn() }, toast: m.toast }))
 
-import { configuredVpns, setVpnActive, toggleVpn, vpn } from './vpn'
+import { configuredVpns, deleteOpenVpn, setVpnActive, toggleVpn, vpn } from './vpn'
 
 const info = (wg: boolean, ovpn: boolean, active: VpnKind | '' = ''): VpnInfo => ({
   wireguard: { configured: wg, conf: wg ? '[Interface]' : '' },
@@ -59,5 +60,20 @@ describe('botón de la VPN', () => {
     await setVpnActive('openvpn')
     expect(m.toast).toHaveBeenCalledWith('falta la contraseña', 'error')
     expect(m.vpnGet).toHaveBeenCalled()
+  })
+})
+
+describe('borrar OpenVPN', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('dice si se borró', async () => {
+    m.openVpnDelete.mockResolvedValueOnce(info(true, false))
+    expect(await deleteOpenVpn()).toBe(true)
+  })
+
+  it('si falla avisa y dice que no (el formulario no se vacía)', async () => {
+    m.openVpnDelete.mockRejectedValueOnce('no se pudo borrar')
+    expect(await deleteOpenVpn()).toBe(false)
+    expect(m.toast).toHaveBeenCalledWith('no se pudo borrar', 'error')
   })
 })

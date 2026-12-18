@@ -26,6 +26,8 @@ type dataChannelState struct {
 	// TODO(ainghazal): we need to keep a local packetID too. It should be separated from the control channel.
 	// TODO: move this to sessionManager perhaps?
 	remotePacketID model.PacketID
+	// replayWindow has bit i set if remotePacketID-i was received.
+	replayWindow uint64
 
 	hash func() hash.Hash
 	mu   sync.Mutex
@@ -39,6 +41,40 @@ func (dcs *dataChannelState) SetRemotePacketID(id model.PacketID) {
 	dcs.mu.Lock()
 	defer dcs.mu.Unlock()
 	dcs.remotePacketID = model.PacketID(id)
+	dcs.replayWindow = 1
+}
+
+// replayWindowSize is how far behind the highest packet ID received a packet may still arrive
+// (UDP reorders packets): like OpenVPN's replay-window, it is accepted if it was not received.
+const replayWindowSize = 64
+
+// checkReplay accepts each remote packet ID once: it returns ErrReplayAttack for one already
+// received, or too far behind the highest one.
+func (dcs *dataChannelState) checkReplay(id model.PacketID) error {
+	dcs.mu.Lock()
+	defer dcs.mu.Unlock()
+	top := dcs.remotePacketID
+	switch {
+	case id == 0:
+		return ErrReplayAttack
+	case id > top:
+		if shift := id - top; shift >= replayWindowSize {
+			dcs.replayWindow = 0
+		} else {
+			dcs.replayWindow <<= shift
+		}
+		dcs.replayWindow |= 1
+		dcs.remotePacketID = id
+		return nil
+	case top-id >= replayWindowSize:
+		return ErrReplayAttack
+	}
+	bit := uint64(1) << (top - id)
+	if dcs.replayWindow&bit != 0 {
+		return ErrReplayAttack
+	}
+	dcs.replayWindow |= bit
+	return nil
 }
 
 // RemotePacketID returns the last known remote packetID. It returns an error

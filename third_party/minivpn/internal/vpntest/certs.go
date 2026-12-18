@@ -87,28 +87,38 @@ type TestingCert struct {
 
 // WriteTEestingCerts will write valid certificates in the passed dir, and return a [TestingCert] and any error.
 func WriteTestingCerts(dir string) (TestingCert, error) {
-	certFile, err := os.CreateTemp(dir, "tmpfile-")
+	certName, err := writeTempFile(dir, pemTestingCertificate)
 	if err != nil {
 		return TestingCert{}, err
 	}
-	certFile.Write(pemTestingCertificate)
 
-	keyFile, err := os.CreateTemp(dir, "tmpfile-")
+	keyName, err := writeTempFile(dir, pemTestingKey)
 	if err != nil {
 		return TestingCert{}, err
 	}
-	keyFile.Write(pemTestingKey)
 
-	caFile, err := os.CreateTemp(dir, "tmpfile-")
+	caName, err := writeTempFile(dir, pemTestingCa)
 	if err != nil {
 		return TestingCert{}, err
 	}
-	caFile.Write(pemTestingCa)
 
 	testingCert := TestingCert{
-		Cert: certFile.Name(),
-		Key:  keyFile.Name(),
-		CA:   caFile.Name(),
+		Cert: certName,
+		Key:  keyName,
+		CA:   caName,
 	}
 	return testingCert, nil
+}
+
+// writeTempFile writes data to a new temporary file in dir and closes it.
+func writeTempFile(dir string, data []byte) (string, error) {
+	f, err := os.CreateTemp(dir, "tmpfile-")
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return f.Name(), err
 }

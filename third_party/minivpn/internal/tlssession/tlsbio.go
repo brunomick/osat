@@ -56,8 +56,9 @@ func (t *tlsBio) Read(data []byte) (int, error) {
 
 func (t *tlsBio) Write(data []byte) (int, error) {
 	t.logger.Debugf("[tlsbio] requested to write %d bytes", len(data))
+	// The caller (uTLS) reuses its buffer for the next record: send a copy of our own.
 	select {
-	case t.directionDown <- data:
+	case t.directionDown <- append([]byte(nil), data...):
 		return len(data), nil
 	case <-t.hangup:
 		return 0, net.ErrClosed

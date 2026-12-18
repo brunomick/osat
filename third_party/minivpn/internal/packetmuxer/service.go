@@ -2,6 +2,7 @@
 package packetmuxer
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"time"
@@ -56,6 +57,7 @@ func (s *Service) StartWorkers(
 ) {
 	ws := &workersState{
 		logger:    config.Logger(),
+		options:   config.OpenVPNOptions(),
 		hardReset: s.HardReset,
 		// initialize to a sufficiently long time from now
 		hardResetTicker:      time.NewTicker(longWakeup),
@@ -77,6 +79,9 @@ func (s *Service) StartWorkers(
 type workersState struct {
 	// logger is the logger to use
 	logger model.Logger
+
+	// options are the OpenVPN options (for the ServerAlive and ServerSoftReset callbacks)
+	options *config.OpenVPNOptions
 
 	// hardReset is the channel posted to force a hard reset.
 	hardReset <-chan any
@@ -220,6 +225,17 @@ func (ws *workersState) handleRawPacket(rawPacket []byte) error {
 	if err != nil {
 		ws.logger.Warnf("packetmuxer: moveUpWorker: ParsePacket: %s", err.Error())
 		return nil // keep running
+	}
+
+	// a control packet of the current session (it passed tls-auth or tls-crypt, if used)
+	if packet.IsControl() && ws.options != nil &&
+		bytes.Equal(packet.LocalSessionID[:], ws.sessionManager.RemoteSessionID()) {
+		if ws.options.ServerAlive != nil {
+			ws.options.ServerAlive()
+		}
+		if packet.Opcode == model.P_CONTROL_SOFT_RESET_V1 && ws.options.ServerSoftReset != nil {
+			ws.options.ServerSoftReset()
+		}
 	}
 
 	// handle the case where we're performing a HARD_RESET

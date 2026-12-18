@@ -29,8 +29,10 @@ y una OpenVPN, pero se usa una por vez.
   `kubectl port-forward` local). Las redes privadas (10/8, 172.16/12,
   192.168/16) siguen yendo por la VPN.
 - DNS: los nombres se resuelven con el DNS de la configuración (`DNS` del
-  `.conf`, `dhcp-option DNS` del `.ovpn`), dentro del túnel. Si no trae, con el
-  del sistema. Lo único que sale por fuera es la búsqueda del servidor de la VPN.
+  `.conf`, `dhcp-option DNS` del `.ovpn`), dentro del túnel; así, lo único que
+  sale por fuera es la búsqueda del servidor de la VPN. Si la configuración no
+  trae DNS, los nombres de los destinos también se resuelven con el DNS del
+  sistema, por fuera del túnel (las conexiones sí van por el túnel).
 - WireGuard: si el `.conf` no indica `PersistentKeepalive`, se usa 25 s: el
   handshake sale al activar (así se sabe si el servidor contesta) y el NAT queda
   abierto.
@@ -40,17 +42,19 @@ y una OpenVPN, pero se usa una por vez.
 - minivpn es el fork de [ooni/minivpn](https://github.com/ooni/minivpn) del
   [PR #76](https://github.com/ooni/minivpn/pull/76) (`tls-auth`, `tls-crypt` y
   `tls-crypt-v2`), copiado en `third_party/minivpn` (con un `replace` en
-  `go.mod`) con tres arreglos: ver `third_party/minivpn/OSAT.md`.
+  `go.mod`) con arreglos: ver `third_party/minivpn/OSAT.md`.
 - `ParseOpenVPN` (`openvpn.go`) lee el `.ovpn` con todo adentro y revisa lo que
   minivpn no revisa (con algunos datos inválidos hace `panic`). Lo que no hace
   falta para salir por el túnel (rutas, scripts, `redirect-gateway`…) se ignora.
   - `remote` (varios: se prueban en orden), `proto` y `port`; por defecto UDP y
-    1194.
+    1194. `udp6`, `tcp4-client`, etc. fijan la familia de IP con que se busca y
+    se conecta el servidor.
   - Certificado de cliente (`<cert>`/`<key>`, más `<extra-certs>`, o un `.p12`
     sin contraseña: `pkcs12` o `<pkcs12>` en base64, que trae también la CA)
     y/o `auth-user-pass`. La CA es obligatoria (`<ca>` o la del `.p12`).
-  - `tls-auth` (solo `key-direction 1` y `auth SHA1`: minivpn firma siempre así),
-    `tls-crypt` o `tls-crypt-v2`.
+  - `tls-auth` (solo con `key-direction 1` y `auth SHA1`: minivpn firma siempre
+    así; sin `key-direction` no se acepta), `tls-crypt` o `tls-crypt-v2`. Una
+    opción con `[inline]` tiene que traer su bloque.
   - Cifrado: minivpn no negocia (no manda `IV_CIPHERS`): usa uno fijo, que el
     servidor acepta si está en su `data-ciphers`. Se toma el primero soportado de
     `data-ciphers`, si no `cipher`, si no `AES-256-GCM`. Soportados: AES-GCM
@@ -59,15 +63,20 @@ y una OpenVPN, pero se usa una por vez.
   - No se admiten: `dev tap`, `<connection>`, `secret` (clave estática),
     proxies, `fragment`, claves privadas o `.p12` con contraseña. IPv6 dentro
     del túnel tampoco (los `dhcp-option DNS` IPv6 se ignoran).
-  - minivpn no verifica `remote-cert-tls` ni `verify-x509-name`: valida el
-    certificado del servidor solo contra la CA.
+  - El certificado del servidor se valida contra la CA (con los intermedios que
+    mande el servidor) y tiene que ser de servidor (`ServerAuth`, si declara el
+    uso). `verify-x509-name` se cumple (`subject`, como lo escribe OpenVPN,
+    `name` o `name-prefix`): osat se lo pasa a minivpn (`VerifyServerCert`) y un
+    servidor con otro nombre corta el handshake antes de recibir el usuario y la
+    contraseña.
 - Al importar se eligen el `.ovpn` y los archivos que nombra
   (`InlineOpenVPNFiles`): `ca ca.crt`, `tls-auth ta.key 1`,
   `auth-user-pass credenciales.txt`… quedan como bloques adentro. Los archivos
   se eligen con el selector del sistema (`VpnPickFiles`); los binarios (el
   `.p12`) viajan en base64. Al guardar, el `.p12` se convierte en `<ca>`,
   `<cert>` y `<key>` (`ExpandOpenVPNPKCS12`), así la clave queda entre los
-  secretos como las demás.
+  secretos como las demás. La contraseña guardada se reusa al guardar de nuevo
+  solo si el servidor (los `remote` y la CA) es el mismo.
 - La conexión con el servidor sigue en segundo plano (`StartOpenVPN` solo falla
   si la configuración no sirve): conectando, activa, no contesta o error.
   - minivpn deja los errores del handshake TLS solo en su log y espera hasta el
@@ -75,11 +84,12 @@ y una OpenVPN, pero se usa una por vez.
     contraseña rechazados no se reintentan.
   - minivpn no manda pings de keepalive: osat manda el ping de OpenVPN cada
     10 s.
-  - minivpn no sabe renegociar las claves: osat mira el opcode de lo que llega
-    (`ovpnConn`) y, si el servidor pide renegociar (`reneg-sec`, por defecto una
-    hora), se vuelve a conectar. También si la conexión se corta o el servidor
-    no manda nada por un minuto. Si la IP no cambia, la pila de red sigue y las
-    conexiones abiertas aguantan el corte.
+  - minivpn no sabe renegociar las claves: si el servidor lo pide (`reneg-sec`,
+    por defecto una hora), osat se vuelve a conectar. También si la conexión se
+    corta o el servidor no manda nada por un minuto. minivpn avisa las dos cosas
+    (`ServerSoftReset`, `ServerAlive`) recién después de autenticar el paquete:
+    un datagrama de cualquiera no las imita. Si la IP no cambia, la pila de red
+    sigue y las conexiones abiertas aguantan el corte.
   - Si hay varios `remote`, cada reintento prueba el siguiente.
 - MTU de la pila de red: 1400 (o el `tun-mtu`, si es menor), para que un paquete
   con lo que agrega OpenVPN entre en 1500 sin fragmentarse.
@@ -88,7 +98,8 @@ y una OpenVPN, pero se usa una por vez.
 
 `TestOpenVPNServer` (`internal/vpn/openvpn_test.go`) no corre en CI: con
 `OSAT_OPENVPN_TEST_CONF` (un `.ovpn` con todo adentro),
-`OSAT_OPENVPN_TEST_DIAL` (un `host:puerto` TCP del otro lado del túnel) y, si
+`OSAT_OPENVPN_TEST_DIAL` (un `host:puerto` TCP del otro lado del túnel que
+mande algo apenas se conecta, como el banner de SSH: la prueba lo lee) y, si
 hace falta, `OSAT_OPENVPN_TEST_USER`/`_PASS`, conecta y abre conexiones por el
 túnel. Con `OSAT_OPENVPN_TEST_WAIT=75s` espera y vuelve a probar (para los pings
 y la renegociación, con `reneg-sec 30` en el servidor).

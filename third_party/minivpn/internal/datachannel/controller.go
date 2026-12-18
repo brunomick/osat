@@ -3,6 +3,7 @@ package datachannel
 import (
 	"bytes"
 	"crypto/hmac"
+	"encoding/binary"
 	"fmt"
 	"strings"
 
@@ -52,6 +53,7 @@ func NewDataChannelFromOptions(logger model.Logger,
 		options:        opt,
 		sessionManager: sessionManager,
 		state:          state,
+		log:            logger,
 	}
 
 	dataCipher, err := newDataCipherFromCipherSuite(opt.Cipher)
@@ -121,11 +123,6 @@ func (d *DataChannel) setupKeys(dck *session.DataChannelKey) error {
 	d.state.cipherKeyRemote = keyRemote
 	d.state.hmacKeyRemote = hmacRemote
 
-	log.Debugf("Cipher key local:  %x", keyLocal)
-	log.Debugf("Cipher key remote: %x", keyRemote)
-	log.Debugf("Hmac key local:    %x", hmacLocal)
-	log.Debugf("Hmac key remote:   %x", hmacRemote)
-
 	hashSize := d.state.hash().Size()
 	d.state.hmacLocal = hmac.New(d.state.hash, hmacLocal[:hashSize])
 	d.state.hmacRemote = hmac.New(d.state.hash, hmacRemote[:hashSize])
@@ -141,18 +138,18 @@ func (d *DataChannel) setupKeys(dck *session.DataChannelKey) error {
 func (d *DataChannel) writePacket(payload []byte) (*model.Packet, error) {
 	runtimex.Assert(d.state != nil, "data: nil state")
 	runtimex.Assert(d.state.dataCipher != nil, "data.state: nil dataCipher")
-	var err error
-
-	switch d.state.dataCipher.isAEAD() {
-	case false: // non-aead
-		localPacketID, _ := d.sessionManager.LocalDataPacketID()
-		payload = prependPacketID(localPacketID, payload)
-	case true:
-	}
-
-	payload, err = doCompress(payload, d.options.Compress)
+	payload, err := doCompress(payload, d.options.Compress)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrCannotEncrypt, err)
+	}
+
+	// non-aead: the packet ID goes first, before the compression framing
+	if !d.state.dataCipher.isAEAD() {
+		localPacketID, err := d.sessionManager.LocalDataPacketID()
+		if err != nil {
+			return nil, fmt.Errorf("%w: %s", ErrCannotEncrypt, err)
+		}
+		payload = prependPacketID(localPacketID, payload)
 	}
 	// encryptAndEncodePayload adds padding, if needed, and it also includes the
 	// opcode/keyid and peer-id headers and, if used, any authenticated
@@ -188,7 +185,7 @@ func (d *DataChannel) encryptAndEncodePayload(plaintext []byte, dcs *dataChannel
 	padded := plaintext
 	if !dcs.dataCipher.isAEAD() {
 		var err error
-		padded, err = doPadding(plaintext, d.options.Compress, dcs.dataCipher.blockSize())
+		padded, err = doPadding(plaintext, dcs.dataCipher.blockSize())
 		if err != nil {
 			return []byte{}, fmt.Errorf("%w: %s", ErrCannotEncrypt, err)
 		}
@@ -210,11 +207,20 @@ func (d *DataChannel) readPacket(p *model.Packet) ([]byte, error) {
 	if len(p.Payload) == 0 {
 		return nil, fmt.Errorf("%w: %s", ErrCannotDecrypt, "empty payload")
 	}
-	runtimex.Assert(p.IsData(), "ReadPacket expects data packet")
+	if !p.IsData() {
+		return nil, fmt.Errorf("%w: %s", ErrCannotDecrypt, "not a data packet")
+	}
 
 	plaintext, err := d.decrypt(p.Payload)
 	if err != nil {
 		return nil, err
+	}
+
+	// aead: the packet ID is in the (authenticated) header; each one is accepted once
+	if d.state.dataCipher != nil && d.state.dataCipher.isAEAD() {
+		if err := d.state.checkReplay(model.PacketID(binary.BigEndian.Uint32(p.Payload[:4]))); err != nil {
+			return nil, err
+		}
 	}
 
 	// get plaintext payload from the decrypted plaintext

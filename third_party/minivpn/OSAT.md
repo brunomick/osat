@@ -31,6 +31,48 @@ y `go mod tidy` sacó del `go.mod` las dependencias que solo usaban esos.
    imprimían en hexadecimal por la salida estándar; ahora van al log, en nivel
    debug.
 
+Después, con la revisión del PR de osat (tests nuevos en `osat_test.go` de cada
+paquete):
+
+4. Canal de datos (`internal/datachannel`):
+   - En CBC el ID del paquete iba después del byte de compresión (`comp-lzo no`,
+     `compress stub`): ahora va primero, como en OpenVPN, y el relleno PKCS7
+     cubre todo el texto (con `stub` pisaba el último byte del relleno).
+   - Ventana anti-replay de 64 paquetes, en AEAD también (antes solo CBC, y
+     descartaba los paquetes UDP que llegaban desordenados).
+   - Lo que llega mal ya no hace `panic` (y se lleva puesto el proceso): HMAC
+     inválido (el logger era `nil`), un paquete que no es de datos, un texto
+     CBC que no es de bloques enteros, un texto descifrado sin el largo que
+     pide el framing. Si se agota el contador de IDs, error en vez de mandar el
+     ID 0.
+   - No se registran las claves derivadas en el log.
+   - Mandar a la TUN se corta al cerrar (antes `Close` podía quedar esperando).
+5. Canal de control:
+   - `internal/tlssession`: `tlsBio.Write` manda una copia (uTLS reusa su
+     buffer); la respuesta de autenticación y el `PUSH_REPLY` se juntan aunque
+     lleguen en varios registros TLS; se aceptan CAs intermedias que mande el
+     servidor (sin volverlas raíz); `VerifyServerCert` (opción nueva) revisa el
+     certificado del servidor después de la cadena (osat: `verify-x509-name`);
+     los envíos de resultados no se bloquean si ya nadie espera.
+   - `internal/session`: `Ready` se cierra en vez de mandar un valor (si el
+     handshake vencía en ese momento, el cierre quedaba esperando para
+     siempre); `RefreshReplayPacketID` da un ID de replay nuevo a cada
+     transmisión (con `tls-auth`/`tls-crypt` el servidor descartaba los
+     reenvíos).
+   - `internal/reliabletransport`: solo se confirma (ACK) un paquete que se
+     guarda; los reenvíos de paquetes que ya están o ya se entregaron no ocupan
+     lugar; con la ventana de envío llena se espera en vez de perder el paquete;
+     las esperas se cortan al cerrar.
+   - `internal/packetmuxer`: opciones nuevas `ServerAlive` (un paquete del
+     servidor autenticado) y `ServerSoftReset` (el servidor de la sesión pide
+     renegociar).
+6. `pkg/tunnel`: si `StartTUN` falla, se cierra la conexión.
+7. `pkg/config` (el lector de `.ovpn` de minivpn, que osat no usa): `stat` con
+   error, argumentos separados por tabulaciones, `cert`/`key` ausentes,
+   `tls-crypt-v2`, rutas fuera de la carpeta, `comp-lzo` sin argumento,
+   AES-192-GCM (no está implementado). `internal/bytesx`: un campo con bytes
+   de más después del NUL.
+
 ## Dependencias
 
 Se subieron `github.com/refraction-networking/utls` (1.3.1 → 1.8.2),
@@ -47,8 +89,9 @@ chicas).
 En `internal/vpn/openvpn_tunnel.go`:
 
 - No manda pings de keepalive: osat manda el ping de OpenVPN cada 10 s.
-- No sabe renegociar las claves: osat detecta el pedido del servidor
-  (`P_CONTROL_SOFT_RESET_V1`) y se vuelve a conectar.
+- No sabe renegociar las claves: osat se entera del pedido del servidor
+  (`P_CONTROL_SOFT_RESET_V1`, por `ServerSoftReset`) y se vuelve a conectar.
+- `tls-auth` firma siempre con `key-direction 1`: osat no acepta otra.
 - Lee las claves de `tls-auth`, `tls-crypt` y `tls-crypt-v2` solo de un
   archivo: osat las escribe en uno temporal mientras dura el handshake.
 - Los errores del handshake TLS (usuario o contraseña rechazados, certificado
@@ -57,10 +100,9 @@ En `internal/vpn/openvpn_tunnel.go`:
 
 ## Tests
 
-Fallan igual que en el fork original (no por los arreglos):
-
-- En Windows, algunos de `internal/datachannel`, `internal/tlssession` y
-  `pkg/config`: no cierran archivos temporales antes de que `t.TempDir` los
-  borre. En Linux pasan.
-- `TestValue` de `internal/optional`: compara el texto exacto de un error de
-  `encoding/json`, que cambió en versiones nuevas de Go.
+Pasan todos (`go test ./...`), también en Windows: se arreglaron los tests que
+no cerraban archivos temporales antes de que `t.TempDir` los borrara, el
+`TestValue` de `internal/optional` (comparaba el texto exacto de un error de
+`encoding/json`) y una carrera en `internal/networkio`. El `README.md` aclara
+que los tests de integración (`make`, `tests/integration`) son del repositorio
+original.

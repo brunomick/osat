@@ -151,6 +151,9 @@ func (ws *workersState) moveUpWorker() {
 				ws.logger.Warnf("error decrypting: %v", err)
 				continue
 			}
+			if alive := ws.dataChannel.options.ServerAlive; alive != nil {
+				alive()
+			}
 
 			if len(decrypted) == 16 {
 				// TODO: should reply to this keepalive ping
@@ -160,7 +163,11 @@ func (ws *workersState) moveUpWorker() {
 			}
 
 			// POSSIBLY BLOCK writing up towards TUN
-			ws.dataToTUN <- decrypted
+			select {
+			case ws.dataToTUN <- decrypted:
+			case <-ws.workersManager.ShouldShutdown():
+				return
+			}
 		case <-ws.workersManager.ShouldShutdown():
 			return
 		}

@@ -34,9 +34,16 @@ func (ws *workersState) moveDownWorker() {
 	ticker := time.NewTicker(time.Duration(SENDER_TICKER_MS) * time.Millisecond)
 
 	for {
+		// with the in-flight window full we don't take more packets (they would be lost: their
+		// IDs are already assigned) until an ACK makes room
+		in := ws.controlToReliable
+		if len(sender.inFlight) >= RELIABLE_SEND_BUFFER_SIZE {
+			in = nil
+		}
+
 		// POSSIBLY BLOCK reading the next packet we should move down the stack
 		select {
-		case packet := <-ws.controlToReliable:
+		case packet := <-in:
 			// try to insert and schedule for immediate wakeup
 			if inserted := sender.TryInsertOutgoingPacket(packet); inserted {
 				ticker.Reset(time.Nanosecond)
@@ -81,6 +88,11 @@ func (ws *workersState) blockOnTryingToSend(sender *reliableSender, ticker *time
 
 			// append any pending ACKs
 			p.packet.ACKs = sender.NextPacketIDsToACK()
+
+			// each transmission takes a new replay packet ID (tls-auth, tls-crypt)
+			if err := ws.sessionManager.RefreshReplayPacketID(p.packet); err != nil {
+				ws.logger.Warnf("moveDownWorker: tryToSend: %v", err)
+			}
 
 			// log and trace the packet
 			p.packet.Log(ws.logger, model.DirectionOutgoing)

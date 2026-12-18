@@ -45,8 +45,10 @@ type Manager struct {
 	localControlReplayPacketID model.PacketID
 
 	// Ready is a channel where we signal that we can start accepting data, because we've
-	// successfully generated key material for the data channel.
-	Ready chan any
+	// successfully generated key material for the data channel. It is closed (once), so the
+	// signal does not block when nobody is waiting for it anymore.
+	Ready     chan any
+	readyOnce sync.Once
 
 	// Failure is a channel where we receive any unrecoverable error.
 	Failure chan error
@@ -313,7 +315,7 @@ func (m *Manager) SetNegotiationState(sns model.NegotiationState) {
 	m.tracer.OnStateChange(sns)
 	m.negState = sns
 	if sns == model.S_GENERATED_KEYS {
-		m.Ready <- true
+		m.readyOnce.Do(func() { close(m.Ready) })
 	}
 }
 
@@ -410,6 +412,23 @@ func (m *Manager) TunnelInfo() model.TunnelInfo {
 // Defines how control packets are authenticated (e.g. tls-auth)
 func (m *Manager) PacketAuth() *wire.ControlChannelSecurity {
 	return m.controlChannelSecurity
+}
+
+// RefreshReplayPacketID gives the control packet p a new replay packet ID and timestamp (tls-auth,
+// tls-crypt): each transmission needs its own, or the server drops a retransmission as a replay.
+func (m *Manager) RefreshReplayPacketID(p *model.Packet) error {
+	defer m.mu.Unlock()
+	m.mu.Lock()
+	if m.controlChannelSecurity.Mode == wire.ControlSecurityModeNone {
+		return nil
+	}
+	replayID, err := m.localControlReplayPacketIDLocked()
+	if err != nil {
+		return err
+	}
+	p.ReplayPacketID = replayID
+	p.Timestamp = model.PacketTimestamp(time.Now().Unix())
+	return nil
 }
 
 // Very similar to the localControlPacketID, but includes ACKs as well

@@ -132,6 +132,90 @@ func TestOpenVPNSettingsFlow(t *testing.T) {
 	}
 }
 
+// La contraseña guardada se reusa al volver a importar el .ovpn del mismo servidor, pero no se le da
+// al servidor de un .ovpn nuevo: hay que escribirla de nuevo.
+func TestOpenVPNPasswordOtherServer(t *testing.T) {
+	a := newExportApp(t)
+	defer vpn.Stop()
+	files := testOpenVPNFiles(t)
+	conf := "client\nremote 127.0.0.1 9\nca ca.crt\ncert cliente.crt\nkey cliente.key\ntls-auth ta.key 1\nauth-user-pass\n"
+	if _, err := a.OpenVpnSave(conf, files, "ana", "secreta"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.OpenVpnSave(conf, files, "ana", ""); err != nil {
+		t.Fatalf("mismo servidor: %v", err)
+	}
+	if cfg, err := a.openVPNConfig(); err != nil || cfg.Password != "secreta" {
+		t.Fatalf("mismo servidor: %+v, %v", cfg, err)
+	}
+	other := strings.Replace(conf, "127.0.0.1", "127.0.0.2", 1)
+	if _, err := a.OpenVpnSave(other, files, "ana", ""); err == nil {
+		t.Fatal("otro servidor: se reusó la contraseña")
+	}
+	otherFiles := testOpenVPNFiles(t) // otra CA, mismo remote
+	if _, err := a.OpenVpnSave(conf, otherFiles, "ana", ""); err == nil {
+		t.Fatal("otra CA: se reusó la contraseña")
+	}
+	if cfg, err := a.openVPNConfig(); err != nil || cfg.Remotes[0].Host != "127.0.0.1" {
+		t.Fatalf("la configuración guardada cambió: %+v, %v", cfg, err)
+	}
+}
+
+// Si no se puede guardar el cambio de VPN, sigue la de antes, en disco y andando; si no se puede
+// borrar OpenVPN, sigue activada.
+func TestVpnSelectionFailure(t *testing.T) {
+	a := newExportApp(t)
+	defer vpn.Stop()
+	files := testOpenVPNFiles(t)
+	if _, err := a.OpenVpnSave("client\nremote 127.0.0.1 9\nca ca.crt\ncert cliente.crt\nkey cliente.key\ntls-auth ta.key 1\n", files, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	priv := make([]byte, 32)
+	rand.Read(priv)
+	pub, _ := curve25519.X25519(priv, curve25519.Basepoint)
+	if _, err := a.VpnSave("[Interface]\nPrivateKey = " + base64.StdEncoding.EncodeToString(priv) + "\nAddress = 10.9.0.2/32\n[Peer]\nPublicKey = " +
+		base64.StdEncoding.EncodeToString(pub) + "\nEndpoint = 127.0.0.1:51820\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.VpnSetActive(vpn.KindOpenVPN); err != nil {
+		t.Fatal(err)
+	}
+	// openvpn.json no se puede reescribir (el temporal es una carpeta): WireGuard se guardó activada
+	// y se deshace.
+	tmp := filepath.Join(a.store.Dir(), "openvpn.json.tmp")
+	if err := os.MkdirAll(filepath.Join(tmp, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	info, err := a.VpnSetActive(vpn.KindWireGuard)
+	if err == nil {
+		t.Fatal("no dio error")
+	}
+	if a.store.VPN().Enabled || !a.store.OpenVPN().Enabled || info.Active != vpn.KindOpenVPN || vpn.Current().Kind != vpn.KindOpenVPN {
+		t.Errorf("después del error: %+v", info)
+	}
+	if _, err := a.VpnSetActive(""); err == nil || !vpn.Enabled() {
+		t.Errorf("apagar sin poder guardar: err = %v, activada %v", err, vpn.Enabled())
+	}
+	os.RemoveAll(tmp)
+
+	// openvpn.json no se puede borrar (es una carpeta con algo adentro): OpenVPN sigue activada.
+	cfg := filepath.Join(a.store.Dir(), "openvpn.json")
+	b, _ := os.ReadFile(cfg)
+	os.Remove(cfg)
+	os.MkdirAll(filepath.Join(cfg, "x"), 0o700)
+	if _, err := a.OpenVpnDelete(); err == nil || !vpn.Enabled() {
+		t.Errorf("borrar sin poder: err = %v, activada %v", err, vpn.Enabled())
+	}
+	os.RemoveAll(cfg)
+	os.WriteFile(cfg, b, 0o600)
+	if _, err := a.OpenVpnDelete(); err != nil || vpn.Enabled() {
+		t.Errorf("borrar: err = %v, activada %v", err, vpn.Enabled())
+	}
+	if _, err := os.Stat(filepath.Join(a.store.Dir(), "openvpn.secrets")); !os.IsNotExist(err) {
+		t.Errorf("quedaron los secretos: %v", err)
+	}
+}
+
 // Los archivos elegidos en el selector se devuelven por nombre (sin la carpeta); uno enorme no se lee.
 func TestReadVpnFiles(t *testing.T) {
 	dir := t.TempDir()
@@ -160,6 +244,16 @@ func TestReadVpnFiles(t *testing.T) {
 	}
 	if _, err := readVpnFiles([]string{write("enorme.ovpn", vpnFileMax+1)}); err == nil {
 		t.Error("un archivo enorme no dio error")
+	}
+	// Dos archivos con el mismo nombre (de carpetas distintas, sin mirar mayúsculas): el .ovpn los
+	// nombra igual, no se elige uno al azar.
+	sub := filepath.Join(dir, "otra")
+	os.Mkdir(sub, 0o700)
+	if err := os.WriteFile(filepath.Join(sub, "CA.crt"), []byte("b"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readVpnFiles([]string{write("ca.crt", 3), filepath.Join(sub, "CA.crt")}); err == nil {
+		t.Error("nombres repetidos no dio error")
 	}
 	if _, err := (&App{}).VpnPickFiles("ipsec"); err == nil {
 		t.Error("un tipo desconocido no dio error")

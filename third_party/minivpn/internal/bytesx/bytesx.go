@@ -83,7 +83,7 @@ func DecodeOptionStringFromBytes(b []byte) (string, error) {
 	if b[length-1] != 0x00 {
 		return "", fmt.Errorf("%w: missing trailing \\0", ErrDecodeOption)
 	}
-	return string(b[:len(b)-1]), nil
+	return string(b[:length-1]), nil
 }
 
 // BytesUnpadPKCS7 performs the PKCS#7 unpadding of a byte array.

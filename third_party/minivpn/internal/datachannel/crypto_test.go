@@ -92,13 +92,13 @@ func Test_dataCipherAES_decrypt(t *testing.T) {
 			name: "iv too short cbc",
 			fields: fields{
 				ksb:  16,
-				mode: cipherModeGCM,
+				mode: cipherModeCBC,
 			},
 			args: args{
 				key: key,
 				data: &encryptedData{
 					iv:         []byte{0x00},
-					ciphertext: ciphertextGCM,
+					ciphertext: ciphertextCBC,
 					aead:       []byte{0x00, 0x01, 0x02, 0x03},
 				},
 			},

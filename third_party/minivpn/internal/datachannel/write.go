@@ -114,9 +114,14 @@ func doCompress(b []byte, compress config.Compression) ([]byte, error) {
 	switch compress {
 	case "stub":
 		// compression stub: send first byte to last
-		// and add 0xfb marker on the first byte.
-		b = append(b, b[0])
-		b[0] = 0xfb
+		// and add 0xfb marker on the first byte (in a new buffer: b is the caller's).
+		if len(b) == 0 {
+			return nil, fmt.Errorf("%w: %s", errBadCompression, "nothing to compress")
+		}
+		out := make([]byte, 0, len(b)+1)
+		out = append(out, 0xfb)
+		out = append(out, b[1:]...)
+		b = append(out, b[0])
 	case "lzo-no":
 		// old "comp-lzo no" option
 		b = append([]byte{0xfa}, b...)
@@ -126,25 +131,12 @@ func doCompress(b []byte, compress config.Compression) ([]byte, error) {
 
 var errPadding = errors.New("padding error")
 
-// doPadding does pkcs7 padding of the encryption payloads as
-// needed. if we're using the compression stub the padding is applied without taking the
-// trailing bit into account. it returns the resulting byte array, and an error
-// if the operatio could not be completed.
-func doPadding(b []byte, compress config.Compression, blockSize uint8) ([]byte, error) {
+// doPadding does pkcs7 padding of the encryption payloads as needed. The padding covers the whole
+// plaintext (packet ID and compression framing included, like OpenVPN). it returns the resulting
+// byte array, and an error if the operatio could not be completed.
+func doPadding(b []byte, blockSize uint8) ([]byte, error) {
 	if len(b) == 0 {
 		return nil, fmt.Errorf("%w: %s", errPadding, "nothing to pad")
-	}
-	if compress == "stub" {
-		// if we're using the compression stub
-		// we need to account for a trailing byte
-		// that we have appended in the doCompress stage.
-		endByte := b[len(b)-1]
-		padded, err := bytesx.BytesPadPKCS7(b[:len(b)-1], int(blockSize))
-		if err != nil {
-			return nil, err
-		}
-		padded[len(padded)-1] = endByte
-		return padded, nil
 	}
 	padded, err := bytesx.BytesPadPKCS7(b, int(blockSize))
 	if err != nil {

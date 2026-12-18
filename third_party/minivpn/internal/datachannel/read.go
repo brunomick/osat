@@ -124,6 +124,9 @@ func maybeDecompress(b []byte, st *dataChannelState, opt *config.OpenVPNOptions)
 		switch opt.Compress {
 		case config.CompressionStub, config.CompressionLZONo:
 			// these are deprecated in openvpn 2.5.x
+			if len(b) < 1 {
+				return []byte{}, fmt.Errorf("%w: %s", ErrBadInput, "too short")
+			}
 			compr = b[0]
 			payload = b[1:]
 		default:
@@ -131,18 +134,19 @@ func maybeDecompress(b []byte, st *dataChannelState, opt *config.OpenVPNOptions)
 			payload = b[:]
 		}
 	default: // non-aead
+		if len(b) < 4 {
+			return []byte{}, fmt.Errorf("%w: %s", ErrBadInput, "too short")
+		}
 		remotePacketID := model.PacketID(binary.BigEndian.Uint32(b[:4]))
-		lastKnownRemote, err := st.RemotePacketID()
-		if err != nil {
-			return payload, err
+		if err := st.checkReplay(remotePacketID); err != nil {
+			return []byte{}, err
 		}
-		if remotePacketID <= lastKnownRemote {
-			return []byte{}, ErrReplayAttack
-		}
-		st.SetRemotePacketID(remotePacketID)
 
 		switch opt.Compress {
 		case config.CompressionStub, config.CompressionLZONo:
+			if len(b) < 5 {
+				return []byte{}, fmt.Errorf("%w: %s", ErrBadInput, "too short")
+			}
 			compr = b[4]
 			payload = b[5:]
 		default:
@@ -156,6 +160,9 @@ func maybeDecompress(b []byte, st *dataChannelState, opt *config.OpenVPNOptions)
 		// compression stub swap:
 		// we get the last byte and replace the compression byte
 		// these are deprecated in openvpn 2.5.x
+		if len(payload) == 0 {
+			return []byte{}, fmt.Errorf("%w: %s", ErrBadInput, "too short")
+		}
 		end := payload[len(payload)-1]
 		b := payload[:len(payload)-1]
 		payload = append([]byte{end}, b...)

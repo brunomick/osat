@@ -92,7 +92,7 @@ func ipcConfig(cfg Config) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "private_key=%s\n", hex.EncodeToString(cfg.PrivateKey))
 	for _, p := range cfg.Peers {
-		ep, err := resolveEndpoint(p.Endpoint)
+		ep, err := resolveEndpoint(p.Endpoint, "")
 		if err != nil {
 			return "", err
 		}
@@ -117,10 +117,10 @@ func ipcConfig(cfg Config) (string, error) {
 	return b.String(), nil
 }
 
-// resolveEndpoint pasa "host:puerto" a "IP:puerto" con el DNS del sistema (es
-// lo único que sale por fuera del túnel: hace falta para llegar a él).
-// Prefiere IPv4, que es lo que tienen casi todas las redes.
-func resolveEndpoint(ep string) (string, error) {
+// resolveEndpoint pasa "host:puerto" a "IP:puerto" con el DNS del sistema (hace
+// falta para llegar al servidor de la VPN). family ("4" o "6") pide esa familia de
+// IP; sin familia, prefiere IPv4, que es lo que tienen casi todas las redes.
+func resolveEndpoint(ep, family string) (string, error) {
 	host, port, err := splitHostPort(ep)
 	if err != nil {
 		return "", i18n.Err("vpn.badEndpoint", ep)
@@ -130,7 +130,7 @@ func resolveEndpoint(ep string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip"+family, host)
 	if err != nil || len(ips) == 0 {
 		return "", i18n.Err("vpn.endpointLookup", host, err)
 	}

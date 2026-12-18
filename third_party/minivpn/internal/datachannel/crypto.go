@@ -139,6 +139,9 @@ func (a *dataCipherAES) decrypt(key []byte, data *encryptedData) ([]byte, error)
 		if len(data.iv) != block.BlockSize() {
 			return nil, fmt.Errorf("%w: wrong size for iv: %v", ErrCannotDecrypt, len(data.iv))
 		}
+		if len(data.ciphertext)%block.BlockSize() != 0 {
+			return nil, fmt.Errorf("%w: ciphertext is not a whole number of blocks", ErrCannotDecrypt)
+		}
 		mode := cipher.NewCBCDecrypter(block, data.iv)
 		plaintext := make([]byte, len(data.ciphertext))
 		mode.CryptBlocks(plaintext, data.ciphertext)

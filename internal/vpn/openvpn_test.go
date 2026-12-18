@@ -7,16 +7,19 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"math/big"
+	"net"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ooni/minivpn/pkg/config"
 	"software.sslmate.com/src/go-pkcs12"
 )
 
@@ -134,7 +137,7 @@ func TestParseOpenVPN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []OpenVPNRemote{{"vpn1.example.com", "1194", "udp"}, {"203.0.113.7", "443", "tcp"}}
+	want := []OpenVPNRemote{{"vpn1.example.com", "1194", "udp", ""}, {"203.0.113.7", "443", "tcp", ""}}
 	if len(c.Remotes) != 2 || c.Remotes[0] != want[0] || c.Remotes[1] != want[1] {
 		t.Errorf("Remotes = %+v", c.Remotes)
 	}
@@ -227,6 +230,10 @@ func TestParseOpenVPNErrors(t *testing.T) {
 		"sin identificarse":    r + "<ca>\n" + ca + "</ca>\n",
 		"dos claves":           r + pki + "<tls-auth>\n" + ta + "\n</tls-auth>\n<tls-crypt>\n" + ta + "\n</tls-crypt>\n",
 		"key-direction 0":      r + pki + "key-direction 0\n<tls-auth>\n" + ta + "\n</tls-auth>\n",
+		"sin key-direction":    r + pki + "<tls-auth>\n" + ta + "\n</tls-auth>\n",
+		"[inline] sin bloque":  r + pki + "tls-crypt [inline]\n",
+		"verify-x509-name":     r + pki + "verify-x509-name servidor cn\n",
+		"línea de 2 MiB":       r + pki + "# " + strings.Repeat("x", 2<<20) + "\n",
 		"tls-auth con SHA256":  "auth SHA256\n" + r + pki + "<tls-auth>\n" + ta + "\n</tls-auth>\n",
 		"clave estática corta": r + pki + "<tls-crypt>\n" + ovpnStaticBegin + "\nabcd\n" + ovpnStaticEnd + "\n</tls-crypt>\n",
 		"tls-crypt-v2 corta":   r + pki + "<tls-crypt-v2>\n" + ovpnCryptV2Begin + "\nAAAA\n" + ovpnCryptV2End + "\n</tls-crypt-v2>\n",
@@ -272,7 +279,10 @@ func TestInlineOpenVPNFiles(t *testing.T) {
 		"credenciales.txt": "ana\nsecreta\n",
 		"otro.txt":         "no se usa",
 	}
-	full := InlineOpenVPNFiles(conf, files)
+	full, err := InlineOpenVPNFiles(conf, files)
+	if err != nil {
+		t.Fatal(err)
+	}
 	c, err := ParseOpenVPN(full, "", "")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, full)
@@ -281,9 +291,112 @@ func TestInlineOpenVPNFiles(t *testing.T) {
 		t.Errorf("config = %+v", c)
 	}
 	// Sin el archivo, avisa cuál falta.
-	_, err = ParseOpenVPN(InlineOpenVPNFiles(conf, map[string]string{"ca.crt": ca}), "", "")
+	part, err := InlineOpenVPNFiles(conf, map[string]string{"ca.crt": ca})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ParseOpenVPN(part, "", "")
 	if err == nil || !strings.Contains(err.Error(), "cliente.crt") {
 		t.Errorf("sin los archivos: err = %v", err)
+	}
+	// Dos archivos que se llaman igual (sin mirar mayúsculas): no se elige uno al azar.
+	if _, err := InlineOpenVPNFiles(conf, map[string]string{"ca.crt": ca, "CA.crt": ca}); err == nil {
+		t.Error("nombres repetidos: no dio error")
+	}
+	// El mismo archivo nombrado muchas veces no arma un .ovpn gigante.
+	big := "remote vpn.example.com\n" + strings.Repeat("ca ca.crt\n", 10)
+	if _, err := InlineOpenVPNFiles(big, map[string]string{"ca.crt": strings.Repeat("x", 512<<10)}); err == nil {
+		t.Error("demasiado grande: no dio error")
+	}
+}
+
+// proto udp6, tcp4-client…: la familia de IP sigue hasta la conexión con el servidor.
+func TestParseOpenVPNFamily(t *testing.T) {
+	ca, cert, key := testPKI(t)
+	pki := "<ca>\n" + ca + "</ca>\n<cert>\n" + cert + "</cert>\n<key>\n" + key + "</key>\n"
+	c, err := ParseOpenVPN("proto udp6\nremote a.example.com\nremote b.example.com 443 tcp4-client\nremote c.example.com 80 tcp\n"+pki, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []OpenVPNRemote{{"a.example.com", "1194", "udp", "6"}, {"b.example.com", "443", "tcp", "4"}, {"c.example.com", "80", "tcp", ""}}
+	for i, r := range want {
+		if c.Remotes[i] != r {
+			t.Errorf("remote %d = %+v, want %+v", i, c.Remotes[i], r)
+		}
+	}
+}
+
+// testServerCert es un certificado de servidor con el sujeto en este orden (como el de un servidor
+// de OpenVPN hecho con easy-rsa).
+func testServerCert(t *testing.T, rdns ...[2]string) []byte {
+	t.Helper()
+	oids := map[string]asn1.ObjectIdentifier{
+		"C": {2, 5, 4, 6}, "ST": {2, 5, 4, 8}, "L": {2, 5, 4, 7}, "O": {2, 5, 4, 10}, "OU": {2, 5, 4, 11},
+		"CN": {2, 5, 4, 3}, "emailAddress": {1, 2, 840, 113549, 1, 9, 1},
+	}
+	var seq pkix.RDNSequence
+	for _, kv := range rdns {
+		seq = append(seq, pkix.RelativeDistinguishedNameSET{{Type: oids[kv[0]], Value: kv[1]}})
+	}
+	raw, err := asn1.Marshal(seq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), RawSubject: raw, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return der
+}
+
+// verify-x509-name: el servidor tiene que ser el que dice el .ovpn (si no, no recibe la contraseña).
+func TestOpenVPNVerifyServer(t *testing.T) {
+	der := testServerCert(t, [2]string{"C", "AR"}, [2]string{"ST", "Santa Fe"}, [2]string{"L", "Reconquista"},
+		[2]string{"O", "UTN"}, [2]string{"emailAddress", "tic@example.edu.ar"}, [2]string{"CN", "UTNServer"})
+	for _, tc := range []struct {
+		name, typ string
+		ok        bool
+	}{
+		{"C=AR, ST=Santa Fe, L=Reconquista, O=UTN, emailAddress=tic@example.edu.ar, CN=UTNServer", "subject", true},
+		{"C=AR, ST=Santa Fe, L=Reconquista, O=UTN, CN=UTNServer", "subject", false},
+		{"CN=UTNServer", "subject", false},
+		{"UTNServer", "name", true},
+		{"UTNServe", "name", false},
+		{"UTN", "name-prefix", true},
+		{"Otro", "name-prefix", false},
+	} {
+		c := OpenVPNConfig{VerifyName: tc.name, VerifyType: tc.typ}
+		if err := c.verifyServer(der); (err == nil) != tc.ok {
+			t.Errorf("%s %q: err = %v", tc.typ, tc.name, err)
+		}
+	}
+
+	// Del .ovpn (con comillas, como lo escribe OpenVPN) a las opciones de minivpn.
+	conf, _, _, _, _ := testOVPN(t)
+	c, err := ParseOpenVPN(conf+`verify-x509-name "C=AR, ST=Santa Fe, L=Reconquista, O=UTN, emailAddress=tic@example.edu.ar, CN=UTNServer"`+"\n", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, cleanup, err := c.minivpnOptions(c.Remotes[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if c.VerifyType != "subject" || o.VerifyServerCert == nil || o.VerifyServerCert(der) != nil {
+		t.Errorf("VerifyType %q, VerifyServerCert %v", c.VerifyType, o.VerifyServerCert != nil)
+	}
+	other := testServerCert(t, [2]string{"CN", "UTNServer"})
+	if o.VerifyServerCert(other) == nil {
+		t.Error("otro servidor de la misma CA: aceptado")
+	}
+	c, _ = ParseOpenVPN(conf+"verify-x509-name UTN name-prefix\n", "", "")
+	if c.VerifyName != "UTN" || c.VerifyType != "name-prefix" {
+		t.Errorf("name-prefix: %q %q", c.VerifyName, c.VerifyType)
 	}
 }
 
@@ -390,48 +503,43 @@ func TestOvpnLogger(t *testing.T) {
 	}
 }
 
-// Con la VPN OpenVPN activada y sin sesión, Dial falla (no sale directo); con una configuración que
-// no sirve queda en error.
-// minivpn no sabe renegociar: la conexión avisa cuando el servidor lo pide (P_CONTROL_SOFT_RESET_V1),
-// mirando el opcode de cada paquete, también con TCP, donde un paquete puede llegar en partes.
-func TestOvpnConnSoftReset(t *testing.T) {
-	renegotiating := func(c *ovpnConn) bool {
-		select {
-		case <-c.reneg:
-			return true
-		default:
-			return false
-		}
+// minivpn no sabe renegociar: la conexión se entera de lo que manda el servidor y de cuándo pide
+// renegociar por minivpn, que los avisa después de autenticar el paquete. Lo que llega por el socket
+// sin más (cualquiera puede mandar un datagrama) no cuenta.
+func TestOvpnConnHooks(t *testing.T) {
+	c := newOvpnConn()
+	server, client := net.Pipe()
+	defer server.Close()
+	c.Conn = client
+	o := &config.OpenVPNOptions{}
+	c.hook(o)
+	go server.Write([]byte{3 << 3, 0, 0}) // parece un P_CONTROL_SOFT_RESET_V1
+	if _, err := c.Read(make([]byte, 16)); err != nil {
+		t.Fatal(err)
 	}
-	udp := &ovpnConn{reneg: make(chan struct{})}
-	for _, op := range []byte{7, 8, 4, 5, 9} { // los del handshake, los de datos y los ACK
-		udp.watch([]byte{op << 3, 1, 2})
+	select {
+	case <-c.reneg:
+		t.Fatal("aviso de renegociar por bytes sin autenticar")
+	default:
 	}
-	if renegotiating(udp) {
-		t.Fatal("UDP: aviso sin soft reset")
+	if !c.got.Load() || !c.lastRecv().IsZero() {
+		t.Fatalf("got %v, lastRecv %v", c.got.Load(), c.lastRecv())
 	}
-	udp.watch([]byte{ovpnSoftReset<<3 | 1, 0, 0})
-	if !renegotiating(udp) {
-		t.Fatal("UDP: sin aviso")
+	o.ServerAlive()
+	if c.lastRecv().IsZero() {
+		t.Fatal("ServerAlive no cuenta")
 	}
-
-	// TCP: [largo][paquete]... partido en lecturas que no coinciden con los paquetes. Un byte de
-	// datos igual al opcode del soft reset no tiene que contar.
-	stream := []byte{0, 3, 4 << 3, ovpnSoftReset << 3, ovpnSoftReset << 3, 0, 2, 9 << 3, 0}
-	tcp := &ovpnConn{reneg: make(chan struct{}), stream: true}
-	for _, part := range [][]byte{stream[:1], stream[1:4], stream[4:6], stream[6:]} {
-		tcp.watch(part)
-	}
-	if renegotiating(tcp) {
-		t.Fatal("TCP: aviso sin soft reset")
-	}
-	tcp.watch([]byte{0})
-	tcp.watch([]byte{1, ovpnSoftReset << 3})
-	if !renegotiating(tcp) {
-		t.Fatal("TCP: sin aviso")
+	o.ServerSoftReset()
+	o.ServerSoftReset() // dos veces: no hace panic
+	select {
+	case <-c.reneg:
+	default:
+		t.Fatal("ServerSoftReset sin aviso")
 	}
 }
 
+// Con la VPN OpenVPN activada y sin sesión, Dial falla (no sale directo); con una configuración que
+// no sirve queda en error.
 func TestOpenVPNFailsClosed(t *testing.T) {
 	if err := StartOpenVPN(OpenVPNConfig{}); err == nil {
 		t.Fatal("StartOpenVPN con una configuración vacía no dio error")
@@ -574,7 +682,11 @@ func TestOpenVPNPKCS12(t *testing.T) {
 		}
 		// Como archivo aparte, al importar: queda como <ca>, <cert> y <key> (la clave, entre los secretos).
 		conf := "remote vpn.example.com 1194\npkcs12 cliente.p12\ntls-crypt ta.key\n"
-		full, err := ExpandOpenVPNPKCS12(InlineOpenVPNFiles(conf, map[string]string{"cliente.p12": p12, "ta.key": ta}))
+		inl, err := InlineOpenVPNFiles(conf, map[string]string{"cliente.p12": p12, "ta.key": ta})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		full, err := ExpandOpenVPNPKCS12(inl)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

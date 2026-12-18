@@ -4,6 +4,8 @@ package optional
 
 import (
 	"encoding/json"
+	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -94,7 +96,8 @@ func TestValue(t *testing.T) {
 				input := []byte(`{"UID":[]}`)
 				var state config
 				err := json.Unmarshal(input, &state)
-				if err == nil || err.Error() != "json: cannot unmarshal array into Go struct field config.UID of type int64" {
+				var typeErr *json.UnmarshalTypeError
+				if !errors.As(err, &typeErr) || typeErr.Value != "array" || typeErr.Type != reflect.TypeOf(int64(0)) {
 					t.Fatal("unexpected err", err)
 				}
 
@@ -153,7 +156,8 @@ func TestValue(t *testing.T) {
 				input := []byte(`{"UID":[]}`)
 				var state config
 				err := json.Unmarshal(input, &state)
-				if err == nil || err.Error() != "json: cannot unmarshal array into Go struct field config.UID of type int64" {
+				var typeErr *json.UnmarshalTypeError
+				if !errors.As(err, &typeErr) || typeErr.Value != "array" || typeErr.Type != reflect.TypeOf(int64(0)) {
 					t.Fatal("unexpected err", err)
 				}
 

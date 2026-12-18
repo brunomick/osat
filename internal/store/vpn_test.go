@@ -2,6 +2,7 @@ package store
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -40,6 +41,26 @@ func TestVPNSaveLoadDelete(t *testing.T) {
 	}
 	if v := s.VPN(); v.Conf != "" || s.VPNKey() != "" {
 		t.Errorf("después de borrar: %+v, clave %q", v, s.VPNKey())
+	}
+}
+
+// Si no se puede escribir openvpn.json, vuelven los secretos de antes: nunca la configuración vieja
+// con los secretos nuevos.
+func TestOpenVPNSaveFailureKeepsPair(t *testing.T) {
+	keyring.MockInit()
+	s := newTestStore(t)
+	if err := s.SaveOpenVPN(OpenVPN{Conf: "remote a\n<key>\n</key>"}, map[string]string{"key": "vieja"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(s.openVPNPath()+".tmp", "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveOpenVPN(OpenVPN{Conf: "remote b\n<key>\n</key>"}, map[string]string{"key": "nueva"}); err == nil {
+		t.Fatal("no dio error")
+	}
+	sec, err := s.OpenVPNSecrets()
+	if err != nil || sec["key"] != "vieja" || s.OpenVPN().Conf != "remote a\n<key>\n</key>" {
+		t.Errorf("después del error: %q %v, %q", sec["key"], err, s.OpenVPN().Conf)
 	}
 }
 

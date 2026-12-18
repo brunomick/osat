@@ -54,6 +54,9 @@
   let ovpnConf = ''
   let ovpnUser = ''
   let ovpnPass = ''
+  // Los archivos importados con el .ovpn (certificados, claves) hasta que se guarda bien: si faltaba la
+  // contraseña, se completa y se vuelve a guardar sin elegirlos otra vez.
+  let ovpnFiles: Record<string, string> = {}
   let vpnLoaded = false
   let savingVpn = false
   let savingOvpn = false
@@ -93,9 +96,10 @@
     await deleteVpn()
     vpnConf = ''
   }
-  async function saveOvpnConf(files: Record<string, string> = {}) {
+  async function saveOvpnConf() {
     savingOvpn = true
-    if (await saveOpenVpn(ovpnConf, files, ovpnUser, ovpnPass)) {
+    if (await saveOpenVpn(ovpnConf, ovpnFiles, ovpnUser, ovpnPass)) {
+      ovpnFiles = {}
       ovpnConf = $vpn?.openvpn.conf ?? ovpnConf
       ovpnUser = $vpn?.openvpn.username ?? ovpnUser
       ovpnPass = ''
@@ -109,7 +113,9 @@
     const files = await pickVpnFiles('openvpn')
     const names = Object.keys(files)
     if (!names.length) return
-    const confs = names.filter((n) => /\.(ovpn|conf)$/i.test(n))
+    // El .ovpn es el perfil; un .conf, solo si no hay .ovpn (si no, es un archivo que el .ovpn nombra).
+    const ovpns = names.filter((n) => /\.ovpn$/i.test(n))
+    const confs = ovpns.length ? ovpns : names.filter((n) => /\.conf$/i.test(n))
     if (confs.length > 1 || (!confs.length && !ovpnConf.trim())) {
       toast(tr(confs.length > 1 ? 'settings.ovpnImportOne' : 'settings.ovpnImportNone'), 'error')
       return
@@ -118,15 +124,17 @@
       ovpnConf = files[confs[0]]
       delete files[confs[0]]
     }
-    await saveOvpnConf(files)
+    ovpnFiles = files
+    await saveOvpnConf()
   }
   async function removeOvpn() {
     const ok = await confirmDialog({ title: tr('settings.ovpnDelete'), message: tr('settings.ovpnDeleteConfirm'), okText: tr('settings.ovpnDelete'), danger: true })
     if (!ok) return
-    await deleteOpenVpn()
+    if (!(await deleteOpenVpn())) return
     ovpnConf = ''
     ovpnUser = ''
     ovpnPass = ''
+    ovpnFiles = {}
   }
   $: if ($settingsSection === 'claude' && claudeCat) {
     settingsSection.set(null)

@@ -247,6 +247,81 @@ func TestGetOptionsBadCipher(t *testing.T) {
 			t.Errorf("Should fail: bad cipher")
 		}
 	})
+
+	t.Run("AES-192-GCM is not supported by the data channel", func(t *testing.T) {
+		l := []string{
+			"cipher AES-192-GCM",
+		}
+		if _, err := getOptionsFromLines(l, t.TempDir()); err == nil {
+			t.Errorf("Should fail: unsupported cipher")
+		}
+	})
+}
+
+func TestGetOptionsFromLinesWhitespace(t *testing.T) {
+	t.Run("args separated by several spaces or tabs are parsed", func(t *testing.T) {
+		l := []string{
+			"remote  0.0.0.0\t1194",
+			"cipher\tAES-256-GCM",
+		}
+		o, err := getOptionsFromLines(l, t.TempDir())
+		if err != nil {
+			t.Fatalf("Should not fail: %s", err)
+		}
+		if o.Remote != "0.0.0.0" || o.Port != "1194" {
+			t.Errorf("unexpected remote: %s:%s", o.Remote, o.Port)
+		}
+		if o.Cipher != "AES-256-GCM" {
+			t.Errorf("unexpected cipher: %s", o.Cipher)
+		}
+	})
+}
+
+func TestGetOptionsFromLinesNoCertKey(t *testing.T) {
+	t.Run("cert and key stay nil when not in the profile", func(t *testing.T) {
+		o, err := getOptionsFromLines([]string{"cipher AES-256-GCM"}, t.TempDir())
+		if err != nil {
+			t.Fatalf("Should not fail: %s", err)
+		}
+		if o.Cert != nil || o.Key != nil {
+			t.Errorf("expected nil cert and key, got %v and %v", o.Cert, o.Key)
+		}
+	})
+}
+
+func TestGetOptionsFromLinesTLSCryptV2(t *testing.T) {
+	t.Run("tls-crypt-v2 sets the path", func(t *testing.T) {
+		d := t.TempDir()
+		if err := os.WriteFile(fp.Join(d, "tc2.key"), []byte("dummy"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		o, err := getOptionsFromLines([]string{"tls-crypt-v2 tc2.key"}, d)
+		if err != nil {
+			t.Fatalf("Should not fail: %s", err)
+		}
+		if o.TLSCryptV2Path != fp.Join(d, "tc2.key") {
+			t.Errorf("unexpected TLSCryptV2Path: %q", o.TLSCryptV2Path)
+		}
+	})
+}
+
+func Test_existsFile(t *testing.T) {
+	d := t.TempDir()
+	f := fp.Join(d, "file")
+	if err := os.WriteFile(f, []byte("dummy"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !existsFile(f) {
+		t.Errorf("existsFile(%q) = false, want true", f)
+	}
+	if existsFile(d) {
+		t.Errorf("existsFile(%q) = true for a directory", d)
+	}
+	// a path below a regular file fails with an error other than ErrNotExist
+	// on some systems (ENOTDIR): it must be rejected without panicking.
+	if existsFile(fp.Join(f, "sub")) {
+		t.Errorf("existsFile() = true for a path below a file")
+	}
 }
 
 func TestGetOptionsComment(t *testing.T) {
@@ -274,6 +349,7 @@ func writeDummyConfigFile(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	defer f.Close()
 	f.Write(dummyConfigFile)
 	return f.Name(), nil
 }
@@ -490,6 +566,22 @@ func Test_parseCompLZO(t *testing.T) {
 			t.Errorf("parseCompLZO(): want %v, got %v", wantErr, err)
 		}
 	})
+
+	t.Run("no arguments should fail", func(t *testing.T) {
+		_, err := parseCompLZO([]string{}, &OpenVPNOptions{})
+		wantErr := ErrBadConfig
+		if !errors.Is(err, wantErr) {
+			t.Errorf("parseCompLZO(): want %v, got %v", wantErr, err)
+		}
+	})
+
+	t.Run("more than one argument should fail", func(t *testing.T) {
+		_, err := parseCompLZO([]string{"no", "no"}, &OpenVPNOptions{})
+		wantErr := ErrBadConfig
+		if !errors.Is(err, wantErr) {
+			t.Errorf("parseCompLZO(): want %v, got %v", wantErr, err)
+		}
+	})
 }
 
 func Test_parseOption(t *testing.T) {
@@ -552,6 +644,7 @@ func Test_parseAuthUser(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer f.Close()
 		if _, err := f.Write([]byte(credStr)); err != nil {
 			t.Fatal(err)
 		}
@@ -670,6 +763,7 @@ func Test_getCredentialsFromFile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer f.Close()
 		if _, err := f.Write([]byte(credStr)); err != nil {
 			t.Fatal(err)
 		}
@@ -725,6 +819,17 @@ func Test_getCredentialsFromFile(t *testing.T) {
 }
 
 func Test_isSubdir(t *testing.T) {
+	base := t.TempDir()
+	bar := fp.Join(base, "bar")
+	baz := fp.Join(bar, "baz")
+	barx := fp.Join(base, "barx")
+	for _, d := range []string{baz, barx} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sep := string(fp.Separator)
+
 	type args struct {
 		parent string
 		sub    string
@@ -738,8 +843,8 @@ func Test_isSubdir(t *testing.T) {
 		{
 			name: "sunny path",
 			args: args{
-				parent: "/foo/bar",
-				sub:    "/foo/bar/baz",
+				parent: bar,
+				sub:    baz,
 			},
 			want:    true,
 			wantErr: false,
@@ -747,8 +852,8 @@ func Test_isSubdir(t *testing.T) {
 		{
 			name: "same dir",
 			args: args{
-				parent: "/foo/bar",
-				sub:    "/foo/bar",
+				parent: bar,
+				sub:    bar,
 			},
 			want:    true,
 			wantErr: false,
@@ -756,8 +861,8 @@ func Test_isSubdir(t *testing.T) {
 		{
 			name: "same dir w/ slash",
 			args: args{
-				parent: "/foo/bar",
-				sub:    "/foo/bar/",
+				parent: bar,
+				sub:    bar + sep,
 			},
 			want:    true,
 			wantErr: false,
@@ -765,8 +870,8 @@ func Test_isSubdir(t *testing.T) {
 		{
 			name: "not subdir",
 			args: args{
-				parent: "/foo/bar",
-				sub:    "/foo",
+				parent: bar,
+				sub:    base,
 			},
 			want:    false,
 			wantErr: false,
@@ -774,20 +879,29 @@ func Test_isSubdir(t *testing.T) {
 		{
 			name: "path traversal",
 			args: args{
-				parent: "/foo/bar",
-				sub:    "/foo/bar/./../",
+				parent: bar,
+				sub:    bar + sep + "." + sep + ".." + sep,
 			},
 			want:    false,
 			wantErr: false,
 		},
 		{
-			name: "path traversal with .",
+			name: "sibling sharing the prefix",
 			args: args{
-				parent: ".",
-				sub:    "/etc/",
+				parent: bar,
+				sub:    barx,
 			},
 			want:    false,
 			wantErr: false,
+		},
+		{
+			name: "non-existent path",
+			args: args{
+				parent: bar,
+				sub:    fp.Join(bar, "nonexistent"),
+			},
+			want:    false,
+			wantErr: true,
 		},
 	}
 	for _, tt := range tests {
@@ -802,6 +916,17 @@ func Test_isSubdir(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("symlink pointing outside", func(t *testing.T) {
+		link := fp.Join(bar, "link")
+		if err := os.Symlink(barx, link); err != nil {
+			t.Skip("cannot create symlinks:", err)
+		}
+		got, err := isSubdir(bar, link)
+		if err != nil || got {
+			t.Errorf("isSubdir() = %v, %v; want false, nil", got, err)
+		}
+	})
 }
 
 func TestOpenVPNOptions_ShouldLoadCertsFromPath(t *testing.T) {

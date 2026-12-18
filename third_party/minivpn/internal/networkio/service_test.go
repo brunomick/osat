@@ -3,7 +3,9 @@ package networkio
 import (
 	"bytes"
 	"context"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/apex/log"
 	"github.com/ooni/minivpn/internal/runtimex"
@@ -27,6 +29,26 @@ func TestService_StartStopWorkers(t *testing.T) {
 	dataOut = append(dataOut, wantToRead)
 
 	underlying := newMockedConn("udp", dataIn, dataOut)
+
+	// signal when the write happened, and hold the read EOF until released,
+	// so that the reader cannot trigger a shutdown before the writer wrote.
+	written := make(chan struct{})
+	var writtenOnce sync.Once
+	mockWrite := underlying.conn.MockWrite
+	underlying.conn.MockWrite = func(b []byte) (int, error) {
+		n, err := mockWrite(b)
+		writtenOnce.Do(func() { close(written) })
+		return n, err
+	}
+	release := make(chan struct{})
+	mockRead := underlying.conn.MockRead
+	underlying.conn.MockRead = func(b []byte) (int, error) {
+		n, err := mockRead(b)
+		if err != nil {
+			<-release
+		}
+		return n, err
+	}
 	testDialer := newDialer(underlying)
 	dialer := NewDialer(log.Log, testDialer)
 
@@ -45,7 +67,13 @@ func TestService_StartStopWorkers(t *testing.T) {
 	s.StartWorkers(config.NewConfig(config.WithLogger(log.Log)), workersManager, framingConn)
 	got := <-networkToMuxer
 
-	//time.Sleep(time.Millisecond * 10)
+	select {
+	case <-written:
+	case <-time.After(5 * time.Second):
+		t.Error("timed out waiting for the network write")
+	}
+	close(release)
+
 	workersManager.StartShutdown()
 	workersManager.WaitWorkersShutdown()
 

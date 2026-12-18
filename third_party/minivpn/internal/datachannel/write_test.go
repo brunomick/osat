@@ -20,7 +20,7 @@ import (
 func Test_encryptAndEncodePayloadAEAD(t *testing.T) {
 
 	state := makeTestingStateAEAD()
-	padded, _ := doPadding([]byte("hello go tests"), "", state.dataCipher.blockSize())
+	padded, _ := doPadding([]byte("hello go tests"), state.dataCipher.blockSize())
 
 	goodEncryptedPayload, _ := hex.DecodeString("48000000000000016ac571106b388f465849c92cb509dfc694c686a0734b92c443b193d579efe1b8")
 
@@ -300,7 +300,6 @@ func Test_doCompress(t *testing.T) {
 func Test_doPadding(t *testing.T) {
 	type args struct {
 		b         []byte
-		compress  config.Compression
 		blockSize uint8
 	}
 	tests := []struct {
@@ -310,49 +309,44 @@ func Test_doPadding(t *testing.T) {
 		wantErr error
 	}{
 		{
-			name: "add a whole padding block if len equal to block size, no padding stub",
+			name: "add a whole padding block if len equal to block size",
 			args: args{
 				b:         []byte{0x00, 0x01, 0x02, 0x03},
-				compress:  config.Compression(""),
 				blockSize: 4,
 			},
 			want:    []byte{0x00, 0x01, 0x02, 0x03, 0x04, 0x04, 0x04, 0x04},
 			wantErr: nil,
 		},
 		{
-			name: "compression stub with len == blocksize",
+			// with the compression stub the moved byte is part of the plaintext: the padding
+			// goes after it, and its last byte is the padding length
+			name: "len < blocksize, trailing byte of the compression stub",
 			args: args{
-				b:         []byte{0x00, 0x01, 0x02, 0x03},
-				compress:  config.CompressionStub,
+				b:         []byte{0xfb, 0x01, 0xff},
 				blockSize: 4,
 			},
-			want:    []byte{0x00, 0x01, 0x02, 0x03},
+			want:    []byte{0xfb, 0x01, 0xff, 0x01},
 			wantErr: nil,
 		},
 		{
-			name: "compression stub with len < blocksize",
-			args: args{
-				b:         []byte{0x00, 0x01, 0xff},
-				compress:  config.CompressionStub,
-				blockSize: 4,
-			},
-			want:    []byte{0x00, 0x01, 0x02, 0xff},
-			wantErr: nil,
-		},
-		{
-			name: "compression stub with len = blocksize + 1",
+			name: "len = blocksize + 1",
 			args: args{
 				b:         []byte{0x00, 0x01, 0x02, 0x03, 0xff},
-				compress:  config.CompressionStub,
 				blockSize: 4,
 			},
-			want:    []byte{0x00, 0x01, 0x02, 0x03, 0x04, 0x04, 0x04, 0xff},
+			want:    []byte{0x00, 0x01, 0x02, 0x03, 0xff, 0x03, 0x03, 0x03},
 			wantErr: nil,
+		},
+		{
+			name:    "nothing to pad",
+			args:    args{b: []byte{}, blockSize: 4},
+			want:    nil,
+			wantErr: errPadding,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := doPadding(tt.args.b, tt.args.compress, tt.args.blockSize)
+			got, err := doPadding(tt.args.b, tt.args.blockSize)
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("doPadding() error = %v, wantErr %v", err, tt.wantErr)
 				return
@@ -404,7 +398,7 @@ func Test_maybeDecompress(t *testing.T) {
 
 	getStateForDecompressTestNonAEAD := func() *dataChannelState {
 		st := makeTestingStateNonAEAD()
-		st.remotePacketID = model.PacketID(0x42)
+		st.SetRemotePacketID(model.PacketID(0x42))
 		return st
 	}
 
@@ -540,14 +534,34 @@ func Test_maybeDecompress(t *testing.T) {
 			wantErr: ErrReplayAttack,
 		},
 		{
-			name: "non-aead cipher, replay detected (lesser remote packetID)",
+			name: "non-aead cipher, replay detected (remote packetID behind the replay window)",
 			args: args{
-				b:   []byte{0x00, 0x00, 0x00, 0x42, 0x00, 0xbb, 0xcc},
+				b:   []byte{0x00, 0x00, 0x00, 0x01, 0x00, 0xbb, 0xcc},
 				st:  getStateForDecompressTestNonAEAD(),
 				opt: &config.OpenVPNOptions{Compress: "stub"},
 			},
 			want:    []byte{},
 			wantErr: ErrReplayAttack,
+		},
+		{
+			name: "non-aead cipher, reordered packet within the replay window",
+			args: args{
+				b:   []byte{0x00, 0x00, 0x00, 0x41, 0x00, 0xbb, 0xcc},
+				st:  getStateForDecompressTestNonAEAD(),
+				opt: &config.OpenVPNOptions{Compress: "stub"},
+			},
+			want:    []byte{0xbb, 0xcc},
+			wantErr: nil,
+		},
+		{
+			name: "non-aead cipher, too short for the packet ID",
+			args: args{
+				b:   []byte{0x00, 0x00, 0x01},
+				st:  getStateForDecompressTestNonAEAD(),
+				opt: &config.OpenVPNOptions{Compress: "stub"},
+			},
+			want:    []byte{},
+			wantErr: ErrBadInput,
 		},
 	}
 	for _, tt := range tests {

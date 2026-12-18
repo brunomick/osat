@@ -70,6 +70,13 @@ Here is an example of an inline file usage:
 
 ## Tests
 
+> **Nota (copia en osat):** los objetivos de `make`, `data/provider`,
+> `scripts/` y `tests/integration` de esta sección existen solo en el
+> [repositorio original](https://github.com/ooni/minivpn); esta copia no los
+> trae. Acá se pueden correr las pruebas unitarias (`go test ./...`), y la
+> prueba contra un servidor OpenVPN real es `TestOpenVPNServer` de osat (ver
+> [docs/vpn.md, "Probar contra un servidor"](../../docs/vpn.md#probar-contra-un-servidor)).
+
 You can run a `connect+ping` test against a given provider (but be aware that
 there's very limited support for ciphersuites and compression). Place a config
 file in `data/provider/config`. The [bootstrap script](https://github.com/ooni/minivpn/blob/main/scripts/bootstrap-provider)

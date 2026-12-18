@@ -29,5 +29,9 @@ func Start(ctx context.Context, underlyingDialer SimpleDialer, cfg *config.Confi
 		log.WithError(err).Error("dialer.DialContext")
 		return nil, err
 	}
-	return tun.StartTUN(ctx, conn, cfg)
+	t, err := tun.StartTUN(ctx, conn, cfg)
+	if err != nil && t == nil {
+		conn.Close() // StartTUN did not take it
+	}
+	return t, err
 }

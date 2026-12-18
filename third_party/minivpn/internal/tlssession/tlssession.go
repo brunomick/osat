@@ -1,6 +1,8 @@
 package tlssession
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
@@ -93,7 +95,10 @@ func (ws *workersState) worker() {
 					// TODO(ainghazal): pass the failure to the tracer too.
 
 					if errors.Is(err, ErrBadCA) {
-						ws.sessionManager.Failure <- err
+						select {
+						case ws.sessionManager.Failure <- err:
+						case <-ws.workersManager.ShouldShutdown():
+						}
 						return
 					}
 					// The following errors are not handled, will just appear
@@ -127,8 +132,9 @@ func (ws *workersState) tlsAuth() error {
 		return err
 	}
 
-	// run the real algorithm in a background goroutine
-	errorch := make(chan error)
+	// run the real algorithm in a background goroutine (buffered: it can finish after we stopped
+	// waiting for it)
+	errorch := make(chan error, 1)
 	go ws.doTLSAuth(conn, tlsConf, errorch)
 
 	select {
@@ -208,7 +214,12 @@ func (ws *workersState) doTLSAuth(conn net.Conn, config *tls.Config, errorch cha
 	ws.sessionManager.SetNegotiationState(model.S_ACTIVE)
 
 	// notify the datachannel that we've got a key pair ready to use
-	ws.keyUp <- activeKey
+	select {
+	case ws.keyUp <- activeKey:
+	case <-ws.workersManager.ShouldShutdown():
+		errorch <- workers.ErrShutdown
+		return
+	}
 
 	errorch <- nil
 }
@@ -228,13 +239,17 @@ func (ws *workersState) sendAuthRequestMessage(tlsConn net.Conn, activeKey *sess
 
 // recvAuthReplyMessage reads and parses the first control response.
 func (ws *workersState) recvAuthReplyMessage(conn net.Conn) (*session.KeySource, string, error) {
-	// read raw bytes
-	buffer := make([]byte, 1<<17)
-	count, err := conn.Read(buffer)
+	// read raw bytes: the header, key method and key source (71 bytes, the last two the length of
+	// the options string) and the options string, which may come in more than one TLS record
+	data, err := readControlMessage(conn, func(b []byte) bool {
+		if len(b) >= 4 && !bytes.Equal(b[:4], controlMessageHeader) {
+			return true // not what we expect: let the parser say so
+		}
+		return len(b) >= 71 && len(b) >= 71+int(binary.BigEndian.Uint16(b[69:71]))
+	})
 	if err != nil {
 		return nil, "", err
 	}
-	data := buffer[:count]
 
 	// parse what we received
 	return parseServerControlMessage(data)
@@ -249,14 +264,30 @@ func (ws *workersState) sendPushRequestMessage(conn net.Conn) error {
 
 // recvPushResponseMessage receives and parses the push response message
 func (ws *workersState) recvPushResponseMessage(conn net.Conn) (*model.TunnelInfo, error) {
-	// read raw bytes
-	buffer := make([]byte, 1<<17)
-	count, err := conn.Read(buffer)
+	// read raw bytes, up to the NUL that ends the message (it may come in more than one TLS record)
+	data, err := readControlMessage(conn, func(b []byte) bool { return bytes.IndexByte(b, 0) >= 0 })
 	if err != nil {
 		return nil, err
 	}
-	data := buffer[:count]
 
 	// parse what we received
 	return parseServerPushReply(ws.logger, data)
+}
+
+// readControlMessage reads from conn until complete says the message is whole (or it gets too big
+// for a control message).
+func readControlMessage(conn net.Conn, complete func([]byte) bool) ([]byte, error) {
+	const maxSize = 1 << 17
+	buffer := make([]byte, maxSize)
+	var data []byte
+	for {
+		count, err := conn.Read(buffer)
+		if err != nil {
+			return nil, err
+		}
+		data = append(data, buffer[:count]...)
+		if complete(data) || len(data) >= maxSize {
+			return data, nil
+		}
+	}
 }

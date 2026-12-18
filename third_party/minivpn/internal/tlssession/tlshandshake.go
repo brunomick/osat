@@ -114,6 +114,8 @@ type authorityPinner interface {
 type certConfig struct {
 	cert tls.Certificate
 	ca   *x509.CertPool
+	// verify, if not nil, is an extra check of the server's leaf certificate (DER).
+	verify func(der []byte) error
 }
 
 // newCertConfigFromOptions is a constructor that returns a certConfig object initialized
@@ -135,6 +137,9 @@ func newCertConfigFromOptions(o *config.OpenVPNOptions) (*certConfig, error) {
 			key:  o.Key,
 			ca:   o.CA,
 		})
+	}
+	if err == nil {
+		cfg.verify = o.VerifyServerCert
 	}
 	return cfg, err
 }
@@ -170,9 +175,22 @@ func customVerifyFactory(pinner authorityPinner) verifyFun {
 		opts := certVerifyOptions()
 		// Set the configured CA(s) as the certificate pool to verify against.
 		opts.Roots = pinner.authority()
+		// The rest of the certificates sent by the server complete the chain (intermediate CAs);
+		// they are not trust anchors.
+		opts.Intermediates = x509.NewCertPool()
+		for _, raw := range rawCerts[1:] {
+			if c, err := x509.ParseCertificate(raw); err == nil {
+				opts.Intermediates.AddCert(c)
+			}
+		}
 
 		if _, err := leaf.Verify(opts); err != nil {
 			return fmt.Errorf("%w: %s", ErrCannotVerifyCertChain, err)
+		}
+		if c, ok := pinner.(*certConfig); ok && c.verify != nil {
+			if err := c.verify(rawCerts[0]); err != nil {
+				return fmt.Errorf("%w: %s", ErrCannotVerifyCertChain, err)
+			}
 		}
 		return nil
 	}

@@ -78,10 +78,12 @@ func (s *Store) OpenVPNSecrets() (map[string]string, error) {
 	return out, nil
 }
 
-// SaveOpenVPN guarda la VPN y, si secrets no es nil, reemplaza los secretos guardados.
+// SaveOpenVPN guarda la VPN y, si secrets no es nil, reemplaza los secretos guardados. Si falla,
+// quedan la configuración y los secretos que había: nunca una mezcla de los viejos con los nuevos.
 func (s *Store) SaveOpenVPN(v OpenVPN, secrets map[string]string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	prev, prevErr := os.ReadFile(s.openVPNSecretsPath())
 	if secrets != nil {
 		plain, err := json.Marshal(secrets)
 		if err != nil {
@@ -104,21 +106,30 @@ func (s *Store) SaveOpenVPN(v OpenVPN, secrets map[string]string) error {
 		}
 	}
 	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
+	if err == nil {
+		err = writeAtomic(s.openVPNPath(), b)
 	}
-	return writeAtomic(s.openVPNPath(), b)
+	if err != nil && secrets != nil { // vuelven los secretos de antes (la clave del keyring es la misma)
+		if prevErr == nil {
+			writeAtomic(s.openVPNSecretsPath(), prev)
+		} else if errors.Is(prevErr, os.ErrNotExist) {
+			os.Remove(s.openVPNSecretsPath())
+		}
+	}
+	return err
 }
 
-// DeleteOpenVPN borra la VPN OpenVPN y sus secretos.
+// DeleteOpenVPN borra la VPN OpenVPN y sus secretos. Primero la configuración: si eso falla, queda
+// todo como estaba (y se puede seguir usando). Los secretos que no se puedan borrar después no los
+// usa nadie (el próximo guardado los reemplaza).
 func (s *Store) DeleteOpenVPN() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	deleteSecret(keyringService, openVPNKeyID)
-	for _, p := range []string{s.openVPNSecretsPath(), s.openVPNPath()} {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+	if err := os.Remove(s.openVPNPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Remove(s.openVPNSecretsPath()); err == nil || errors.Is(err, os.ErrNotExist) {
+		deleteSecret(keyringService, openVPNKeyID)
 	}
 	return nil
 }

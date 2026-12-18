@@ -3,6 +3,7 @@ package datachannel
 import (
 	"bytes"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/apex/log"
@@ -265,8 +266,11 @@ func Test_Data_decrypt(t *testing.T) {
 		return []byte("alles ist gut"), nil
 	}
 
+	errMockDecrypt := errors.New("mock decrypt failure")
+	var decryptCalled bool
 	failingMockDecryptFn := func([]byte, *encryptedData) ([]byte, error) {
-		return []byte{}, ErrCannotDecrypt
+		decryptCalled = true
+		return []byte{}, errMockDecrypt
 	}
 
 	type fields struct {
@@ -286,6 +290,10 @@ func Test_Data_decrypt(t *testing.T) {
 		args    args
 		want    []byte
 		wantErr error
+		// wantErrText, if not empty, must be contained in the error.
+		wantErrText string
+		// wantDecryptCalled requires decryptFn to have been called.
+		wantDecryptCalled bool
 	}{
 		{
 			name: "empty output in decode does fail",
@@ -328,7 +336,7 @@ func Test_Data_decrypt(t *testing.T) {
 				session: makeTestingSession(),
 				state:   makeTestingStateAEAD(),
 				decodeFn: func(model.Logger, []byte, *session.Manager, *dataChannelState) (*encryptedData, error) {
-					return &encryptedData{}, nil
+					return &encryptedData{ciphertext: []byte("asdf")}, nil
 				},
 				encryptEncodeFn: nil,
 				decryptFn:       failingMockDecryptFn,
@@ -336,8 +344,10 @@ func Test_Data_decrypt(t *testing.T) {
 			args: args{
 				encrypted: []byte{},
 			},
-			want:    []byte{},
-			wantErr: ErrCannotDecrypt,
+			want:              nil,
+			wantErr:           ErrCannotDecrypt,
+			wantErrText:       errMockDecrypt.Error(),
+			wantDecryptCalled: true,
 		},
 		{
 			name: "good decrypt returns expected output",
@@ -367,10 +377,17 @@ func Test_Data_decrypt(t *testing.T) {
 				decryptFn:       tt.fields.decryptFn,
 				encryptEncodeFn: tt.fields.encryptEncodeFn,
 			}
+			decryptCalled = false
 			got, err := d.decrypt(tt.args.encrypted)
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("data.decrypt() error = %v, wantErr %v", err, tt.wantErr)
 				return
+			}
+			if tt.wantErrText != "" && !strings.Contains(err.Error(), tt.wantErrText) {
+				t.Errorf("data.decrypt() error = %v, want it to contain %q", err, tt.wantErrText)
+			}
+			if tt.wantDecryptCalled && !decryptCalled {
+				t.Error("data.decrypt() did not call decryptFn")
 			}
 			if diff := cmp.Diff(got, tt.want); diff != "" {
 				t.Error(diff)

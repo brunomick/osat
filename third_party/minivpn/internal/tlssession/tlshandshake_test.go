@@ -102,139 +102,59 @@ type testingCert struct {
 	ca   string
 }
 
+// writeTempFile writes data to a new temporary file in dir and closes it.
+func writeTempFile(dir string, data []byte) (string, error) {
+	f, err := os.CreateTemp(dir, "tmpfile-")
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return f.Name(), err
+}
+
+// writeCertFiles writes cert, key and ca to temporary files in dir.
+func writeCertFiles(dir string, cert, key, ca []byte) (testingCert, error) {
+	certName, err := writeTempFile(dir, cert)
+	if err != nil {
+		return testingCert{}, err
+	}
+	keyName, err := writeTempFile(dir, key)
+	if err != nil {
+		return testingCert{}, err
+	}
+	caName, err := writeTempFile(dir, ca)
+	if err != nil {
+		return testingCert{}, err
+	}
+	return testingCert{cert: certName, key: keyName, ca: caName}, nil
+}
+
 func writeTestingCerts(dir string) (testingCert, error) {
-	certFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	certFile.Write(pemTestingCertificate)
-
-	keyFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	keyFile.Write(pemTestingKey)
-
-	caFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	caFile.Write(pemTestingCa)
-
-	testingCert := testingCert{
-		cert: certFile.Name(),
-		key:  keyFile.Name(),
-		ca:   caFile.Name(),
-	}
-	return testingCert, nil
+	return writeCertFiles(dir, pemTestingCertificate, pemTestingKey, pemTestingCa)
 }
 
 func writeTestingCertsBadCAFile(dir string) (testingCert, error) {
-	certFile, err := os.CreateTemp(dir, "tmpfile-")
+	tc, err := writeCertFiles(dir, pemTestingCertificate, pemTestingKey, pemTestingCa[:len(pemTestingCa)-10])
 	if err != nil {
 		return testingCert{}, err
 	}
-	certFile.Write(pemTestingCertificate)
-
-	keyFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	keyFile.Write(pemTestingKey)
-
-	caFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	caFile.Write(pemTestingCa[:len(pemTestingCa)-10])
-
-	testingCert := testingCert{
-		cert: certFile.Name(),
-		key:  keyFile.Name(),
-		ca:   caFile.Name() + "-non-existent",
-	}
-	return testingCert, nil
+	tc.ca += "-non-existent"
+	return tc, nil
 }
 
 func writeTestingCertsBadCA(dir string) (testingCert, error) {
-	certFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	certFile.Write(pemTestingCertificate)
-
-	keyFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	keyFile.Write(pemTestingKey)
-
-	caFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	caFile.Write(pemTestingCa[:len(pemTestingCa)-10])
-
-	testingCert := testingCert{
-		cert: certFile.Name(),
-		key:  keyFile.Name(),
-		ca:   caFile.Name(),
-	}
-	return testingCert, nil
+	return writeCertFiles(dir, pemTestingCertificate, pemTestingKey, pemTestingCa[:len(pemTestingCa)-10])
 }
 
 func writeTestingCertsBadKey(dir string) (testingCert, error) {
-	certFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	certFile.Write(pemTestingCertificate)
-
-	keyFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	keyFile.Write(pemTestingKey[:len(pemTestingKey)-10])
-
-	caFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	caFile.Write(pemTestingCa)
-
-	testingCert := testingCert{
-		cert: certFile.Name(),
-		key:  keyFile.Name(),
-		ca:   caFile.Name(),
-	}
-	return testingCert, nil
+	return writeCertFiles(dir, pemTestingCertificate, pemTestingKey[:len(pemTestingKey)-10], pemTestingCa)
 }
 
 func writeTestingCertsBadCert(dir string) (testingCert, error) {
-	certFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	certFile.Write(pemTestingCertificate[:len(pemTestingCertificate)-10])
-
-	keyFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	keyFile.Write(pemTestingKey[:len(pemTestingKey)-10])
-
-	caFile, err := os.CreateTemp(dir, "tmpfile-")
-	if err != nil {
-		return testingCert{}, err
-	}
-	caFile.Write(pemTestingCa)
-
-	testingCert := testingCert{
-		cert: certFile.Name(),
-		key:  keyFile.Name(),
-		ca:   caFile.Name(),
-	}
-	return testingCert, nil
+	return writeCertFiles(dir, pemTestingCertificate[:len(pemTestingCertificate)-10], pemTestingKey[:len(pemTestingKey)-10], pemTestingCa)
 }
 
 func Test_loadCertAndCAFromPath(t *testing.T) {

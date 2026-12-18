@@ -94,6 +94,9 @@ func (pw *PacketWriter) writeSequenceItem(item string) {
 		LocalSessionID:  pw.LocalSessionID,
 		ID:              model.PacketID(testPkt.ID),
 	}
+	for _, ack := range testPkt.ACKs {
+		p.ACKs = append(p.ACKs, model.PacketID(ack))
+	}
 	if len(pw.payload) > 0 {
 		var payload, rest string
 		size := pw.packetPayloadSize
@@ -331,7 +334,11 @@ func (pr *PacketRelay) RelayWithLosses(losses []int) {
 			if !ok || cnt <= 0 {
 				// not on the loss map, or we already saw the packet enough times
 				log.Debugf("relay packet: %v (%s)", id, string(p.Payload))
-				pr.dataOut <- p
+				select {
+				case pr.dataOut <- p:
+				case <-pr.cancel:
+					return
+				}
 			} else {
 				log.Debugf("relay: drop packet: %v", id)
 			}
@@ -433,5 +440,8 @@ func (e *EchoServer) replyToPacketWithPayload(payload []byte, toACK model.Packet
 		Payload:         payload,
 		ACKs:            []model.PacketID{toACK},
 	}
-	e.dataOut <- p
+	select {
+	case e.dataOut <- p:
+	case <-e.cancel:
+	}
 }

@@ -55,7 +55,6 @@ var SupportedCiphers = []string{
 	"AES-192-CBC",
 	"AES-256-CBC",
 	"AES-128-GCM",
-	"AES-192-GCM",
 	"AES-256-GCM",
 }
 
@@ -96,6 +95,21 @@ type OpenVPNOptions struct {
 
 	Compress   Compression
 	ProxyOBFS4 string
+
+	// VerifyServerCert, if not nil, is called with the server's leaf certificate (DER) after its
+	// chain has been verified against the CA; an error fails the handshake (osat uses it for
+	// verify-x509-name).
+	VerifyServerCert func(der []byte) error
+
+	// ServerAlive, if not nil, is called for each packet from the server that passed
+	// authentication: a data packet (or a ping) that decrypted, or a control packet of the current
+	// session (that passed tls-auth or tls-crypt, if used). Bytes read off the socket don't count:
+	// anyone can send those.
+	ServerAlive func()
+
+	// ServerSoftReset, if not nil, is called when the server of the current session asks to
+	// renegotiate the keys (P_CONTROL_SOFT_RESET_V1), which this client does not do.
+	ServerSoftReset func()
 }
 
 // ReadConfigFile expects a string with a path to a valid config file,
@@ -344,7 +358,7 @@ func parseCompress(p []string, o *OpenVPNOptions) (*OpenVPNOptions, error) {
 }
 
 func parseCompLZO(p []string, o *OpenVPNOptions) (*OpenVPNOptions, error) {
-	if p[0] != "no" {
+	if len(p) != 1 || p[0] != "no" {
 		return o, fmt.Errorf("%w: %s", ErrBadConfig, "comp-lzo: compression not supported")
 	}
 	o.Compress = "lzo-no"
@@ -401,7 +415,7 @@ func parseOption(opt *OpenVPNOptions, dir, key string, p []string, lineno int) (
 		if updatedOpt, e := fn(p, opt); e != nil {
 			return updatedOpt, e
 		}
-	case "ca", "cert", "key", "tls-auth", "tls-crypt", "auth-user-pass":
+	case "ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2", "auth-user-pass":
 		fn := pMapDir[key].(func([]string, *OpenVPNOptions, string) (*OpenVPNOptions, error))
 		if updatedOpt, e := fn(p, opt, dir); e != nil {
 			return updatedOpt, e
@@ -429,8 +443,8 @@ func getOptionsFromLines(lines []string, dir string) (*OpenVPNOptions, error) {
 		TLSCryptPath:   "",
 		TLSCryptV2Path: "",
 		CA:             []byte{},
-		Cert:           []byte{},
-		Key:            []byte{},
+		Cert:           nil,
+		Key:            nil,
 		TLSAuth:        []byte{},
 		TLSCrypt:       []byte{},
 		TLSCryptV2:     []byte{},
@@ -482,7 +496,7 @@ func getOptionsFromLines(lines []string, dir string) (*OpenVPNOptions, error) {
 		}
 
 		// parse parts in the same line
-		p := strings.Split(l, " ")
+		p := strings.Fields(l)
 		if len(p) == 0 {
 			continue
 		}
@@ -579,7 +593,7 @@ func hasElement(el string, arr []string) bool {
 // is a regular file.
 func existsFile(path string) bool {
 	statbuf, err := os.Stat(path)
-	return !errors.Is(err, os.ErrNotExist) && statbuf.Mode().IsRegular()
+	return err == nil && statbuf.Mode().IsRegular()
 }
 
 func mustClose(c io.Closer) {
@@ -638,15 +652,32 @@ func toAbs(path, basedir string) string {
 }
 
 // isSubdir checks if a given path is a subdirectory of another. It returns
-// true if that's the case, and any error raise during the check.
+// true if that's the case, and any error raise during the check. Symlinks
+// are resolved, so both paths must exist.
 func isSubdir(parent, sub string) (bool, error) {
-	p, err := filepath.Abs(parent)
+	p, err := resolvePath(parent)
 	if err != nil {
 		return false, err
 	}
-	s, err := filepath.Abs(sub)
+	s, err := resolvePath(sub)
 	if err != nil {
 		return false, err
 	}
-	return strings.HasPrefix(s, p), nil
+	rel, err := filepath.Rel(p, s)
+	if err != nil {
+		return false, err
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false, nil
+	}
+	return true, nil
+}
+
+// resolvePath returns the absolute path with any symlinks resolved.
+func resolvePath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
 }

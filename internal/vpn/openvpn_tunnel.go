@@ -30,7 +30,8 @@ import (
 // reneg-sec, por defecto una hora, y si no se hace la sesión termina muriendo). Por eso osat manda
 // los pings y conecta de nuevo apenas el servidor pide renegociar, o si la sesión se corta o el
 // servidor deja de mandar algo. Si la IP no cambia, la pila de red sigue y las conexiones abiertas
-// aguantan el corte.
+// aguantan el corte. Lo que manda el servidor y el pedido de renegociar los avisa minivpn (el fork
+// de osat) recién después de autenticar el paquete: un datagrama cualquiera no los imita.
 
 const (
 	ovpnHandshakeTimeout = 30 * time.Second
@@ -192,11 +193,13 @@ func (t *ovpnTunnel) connect(r OpenVPNRemote) (s *ovpnSession, err error) {
 	ctx, cancel := context.WithTimeout(t.ctx, ovpnHandshakeTimeout)
 	defer cancel()
 	log := &ovpnLogger{fail: cancel}
-	d := &ovpnDialer{}
+	d := &ovpnDialer{next: newOvpnConn(), family: r.Family}
+	d.next.hook(opts)
 	tn, err := ovpntunnel.Start(ctx, d, config.NewConfig(config.WithOpenVPNOptions(opts), config.WithLogger(log)))
 	if err != nil {
 		return nil, describeOvpnErr(err, log, d.conn)
 	}
+	d.conn.alive() // el handshake terminó bien
 	ip, perr := netip.ParseAddr(tn.LocalAddr().String())
 	if perr != nil || !ip.Is4() {
 		go tn.Close()
@@ -221,7 +224,7 @@ func describeOvpnErr(err error, log *ovpnLogger, c *ovpnConn) error {
 		return i18n.Err("vpn.ovpnHandshake", cause)
 	case c == nil: // no se llegó a abrir la conexión (el nombre del servidor no existe, TCP rechazado…)
 		return i18n.Err("vpn.ovpnDialFailed", err)
-	case c.lastRecv().IsZero(): // no contestó nada
+	case !c.got.Load(): // no contestó nada
 		return errOvpnNoResponse
 	}
 	return i18n.Err("vpn.ovpnHandshake", err)
@@ -378,6 +381,9 @@ func (c OpenVPNConfig) minivpnOptions(r OpenVPNRemote) (o *config.OpenVPNOptions
 	if c.NeedsAuth {
 		o.Username, o.Password = c.Username, c.Password
 	}
+	if c.VerifyName != "" {
+		o.VerifyServerCert = c.verifyServer
+	}
 	cleanup = func() {}
 	var key string
 	var path *string
@@ -412,48 +418,54 @@ func (c OpenVPNConfig) minivpnOptions(r OpenVPNRemote) (o *config.OpenVPNOptions
 
 // ---------- Conexión con el servidor ----------
 
-// ovpnDialer abre la conexión con el servidor (directo, no por la VPN) y la guarda para ver qué pasa
-// con ella.
+// ovpnDialer abre la conexión con el servidor (directo, no por la VPN, con la familia de IP que fija
+// el proto del .ovpn) y la guarda en conn para ver qué pasa con ella.
 type ovpnDialer struct {
-	conn *ovpnConn
+	next   *ovpnConn // la conexión que va a ser conn (ya enganchada a las opciones de minivpn)
+	family string
+	conn   *ovpnConn // nil si no se llegó a conectar
 }
 
 func (d *ovpnDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	ep, err := resolveEndpoint(addr) // prefiere IPv4, como WireGuard
+	ep, err := resolveEndpoint(addr, d.family) // sin familia, prefiere IPv4, como WireGuard
 	if err != nil {
 		return nil, err
 	}
-	c, err := (&net.Dialer{}).DialContext(ctx, network, ep)
+	c, err := (&net.Dialer{}).DialContext(ctx, network+d.family, ep)
 	if err != nil {
 		return nil, err
 	}
-	d.conn = &ovpnConn{Conn: c, failed: make(chan struct{}), reneg: make(chan struct{}), stream: network == "tcp"}
+	d.next.Conn = c
+	d.conn = d.next
 	return d.conn, nil
 }
 
-// ovpnConn anota cuándo llegó algo del servidor y avisa si la conexión falla o si el servidor pide
-// renegociar las claves (minivpn no avisa ninguna de las dos).
+// ovpnConn es la conexión con el servidor: avisa si falla, cuándo llegó algo del servidor y si pide
+// renegociar las claves (minivpn no avisa ninguna de las tres).
 type ovpnConn struct {
 	net.Conn
-	last       atomic.Int64 // UnixNano de lo último que llegó
-	failed     chan struct{}
-	failOnce   sync.Once
-	reneg      chan struct{}
-	renegOnce  sync.Once
-	stream     bool   // TCP: los paquetes van con su largo adelante (2 bytes)
-	left       int    // TCP: bytes que faltan del paquete en curso
-	hdr        []byte // TCP: lo que llegó del largo del próximo paquete
-	packetHead bool   // TCP: el próximo byte es el primero de un paquete
+	got       atomic.Bool  // llegó algo (para explicar un handshake que falla; puede no ser del servidor)
+	last      atomic.Int64 // UnixNano del último paquete del servidor (autenticado por minivpn)
+	failed    chan struct{}
+	failOnce  sync.Once
+	reneg     chan struct{}
+	renegOnce sync.Once
 }
 
-// ovpnSoftReset es el opcode con que el servidor pide renegociar (P_CONTROL_SOFT_RESET_V1).
-const ovpnSoftReset = 3
+func newOvpnConn() *ovpnConn {
+	return &ovpnConn{failed: make(chan struct{}), reneg: make(chan struct{})}
+}
+
+// hook engancha la conexión a lo que avisa minivpn de los paquetes del servidor.
+func (c *ovpnConn) hook(o *config.OpenVPNOptions) {
+	o.ServerAlive = c.alive
+	o.ServerSoftReset = func() { c.renegOnce.Do(func() { close(c.reneg) }) }
+}
 
 func (c *ovpnConn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b) // la lee solo minivpn, desde una goroutine
 	if n > 0 {
-		c.last.Store(time.Now().UnixNano())
-		c.watch(b[:n])
+		c.got.Store(true)
 	}
 	if err != nil {
 		c.failOnce.Do(func() { close(c.failed) })
@@ -461,36 +473,7 @@ func (c *ovpnConn) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// watch mira el opcode (los 5 bits altos del primer byte) de cada paquete que llega.
-func (c *ovpnConn) watch(b []byte) {
-	if !c.stream {
-		c.opcode(b[0] >> 3) // UDP: cada lectura es un paquete
-		return
-	}
-	for len(b) > 0 {
-		if c.left == 0 {
-			c.hdr = append(c.hdr, b[0])
-			b = b[1:]
-			if len(c.hdr) == 2 {
-				c.left, c.hdr, c.packetHead = int(c.hdr[0])<<8|int(c.hdr[1]), c.hdr[:0], true
-			}
-			continue
-		}
-		if c.packetHead {
-			c.opcode(b[0] >> 3)
-			c.packetHead = false
-		}
-		k := min(c.left, len(b))
-		c.left -= k
-		b = b[k:]
-	}
-}
-
-func (c *ovpnConn) opcode(op byte) {
-	if op == ovpnSoftReset {
-		c.renegOnce.Do(func() { close(c.reneg) })
-	}
-}
+func (c *ovpnConn) alive() { c.last.Store(time.Now().UnixNano()) }
 
 func (c *ovpnConn) lastRecv() time.Time {
 	if n := c.last.Load(); n != 0 {

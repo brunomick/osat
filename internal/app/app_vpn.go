@@ -2,10 +2,13 @@ package app
 
 import (
 	"encoding/base64"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -37,6 +40,11 @@ type VpnConf struct {
 // ovpnPassword es la contraseña de auth-user-pass entre los secretos de OpenVPN guardados (los
 // demás van por el nombre del bloque: key, tls-auth…).
 const ovpnPassword = "password"
+
+// vpnMu ordena lo que cambia las VPN guardadas y el túnel (el arranque, activar, guardar, borrar):
+// una operación no pisa a otra a mitad de camino (p. ej. el arranque no vuelve a levantar una VPN
+// que se desactivó mientras la cargaba).
+var vpnMu sync.Mutex
 
 func (a *App) vpnInfo() VpnInfo {
 	wg, ov := a.store.VPN(), a.store.OpenVPN()
@@ -82,6 +90,8 @@ func (a *App) openVPNConfig() (vpn.OpenVPNConfig, error) {
 
 // vpnAutoStart vuelve a activar la VPN al abrir osat si quedó activada.
 func (a *App) vpnAutoStart() {
+	vpnMu.Lock()
+	defer vpnMu.Unlock()
 	switch {
 	case a.store.VPN().Enabled:
 		cfg, err := a.vpnConfig()
@@ -112,6 +122,8 @@ func (a *App) VpnStatus() vpn.Status { return vpn.Current() }
 // osat, que no la incluye) se conserva la clave guardada. Si la VPN estaba activada, se reinicia
 // con la configuración nueva.
 func (a *App) VpnSave(conf string) (VpnInfo, error) {
+	vpnMu.Lock()
+	defer vpnMu.Unlock()
 	conf = strings.TrimSpace(strings.ReplaceAll(conf, "\r\n", "\n"))
 	key := vpn.PrivateKeyText(conf)
 	full := conf
@@ -135,6 +147,8 @@ func (a *App) VpnSave(conf string) (VpnInfo, error) {
 
 // VpnDelete borra la VPN WireGuard guardada (y la desactiva, si era la activada).
 func (a *App) VpnDelete() (VpnInfo, error) {
+	vpnMu.Lock()
+	defer vpnMu.Unlock()
 	if a.store.VPN().Enabled {
 		vpn.Stop()
 	}
@@ -148,10 +162,16 @@ func (a *App) VpnDelete() (VpnInfo, error) {
 // OpenVpnSave guarda el .ovpn. files son los archivos que se importaron con él (nombre →
 // contenido): los que el .ovpn nombra (ca ca.crt, tls-auth ta.key…) quedan adentro. Los bloques de
 // secretos que vienen vacíos (el texto que muestra osat) conservan lo guardado, y la contraseña
-// vacía, la guardada. Si la VPN estaba activada, se reinicia con la configuración nueva.
+// vacía, la guardada si el servidor es el mismo. Si la VPN estaba activada, se reinicia con la
+// configuración nueva.
 func (a *App) OpenVpnSave(conf string, files map[string]string, username, password string) (VpnInfo, error) {
+	vpnMu.Lock()
+	defer vpnMu.Unlock()
 	conf = strings.TrimSpace(strings.ReplaceAll(conf, "\r\n", "\n"))
-	full, err := vpn.ExpandOpenVPNPKCS12(vpn.InlineOpenVPNFiles(conf, files))
+	full, err := vpn.InlineOpenVPNFiles(conf, files)
+	if err == nil {
+		full, err = vpn.ExpandOpenVPNPKCS12(full)
+	}
 	if err != nil {
 		return a.vpnInfo(), err
 	}
@@ -176,7 +196,7 @@ func (a *App) OpenVpnSave(conf string, files map[string]string, username, passwo
 	if inUser != "" || inPass != "" {
 		user, pass = inUser, inPass
 	}
-	if pass == "" {
+	if pass == "" && sameOpenVPNServer(vpn.FillOpenVPNSecrets(old.Conf, stored), vpn.FillOpenVPNSecrets(pub, keep)) {
 		pass = stored[ovpnPassword]
 	}
 	cfg, err := vpn.ParseOpenVPN(vpn.FillOpenVPNSecrets(pub, keep), user, pass)
@@ -197,13 +217,26 @@ func (a *App) OpenVpnSave(conf string, files map[string]string, username, passwo
 	return a.vpnInfo(), nil
 }
 
-// OpenVpnDelete borra la VPN OpenVPN guardada (y la desactiva, si era la activada).
+// sameOpenVPNServer dice si los dos .ovpn (con sus secretos) van al mismo servidor: los mismos
+// remote y la misma CA. La contraseña guardada solo se reusa así: la de un servidor no se le da a
+// otro que trae un .ovpn nuevo.
+func sameOpenVPNServer(a, b string) bool {
+	ca, errA := vpn.ParseOpenVPN(a, "-", "-") // usuario y contraseña de relleno: solo se miran el servidor y la CA
+	cb, errB := vpn.ParseOpenVPN(b, "-", "-")
+	return errA == nil && errB == nil && slices.Equal(ca.Remotes, cb.Remotes) && ca.CA == cb.CA
+}
+
+// OpenVpnDelete borra la VPN OpenVPN guardada (y la desactiva, si era la activada). Si no se puede
+// borrar, sigue como estaba (también el túnel).
 func (a *App) OpenVpnDelete() (VpnInfo, error) {
-	if a.store.OpenVPN().Enabled {
-		vpn.Stop()
-	}
+	vpnMu.Lock()
+	defer vpnMu.Unlock()
+	wasActive := a.store.OpenVPN().Enabled
 	if err := a.store.DeleteOpenVPN(); err != nil {
 		return a.vpnInfo(), err
+	}
+	if wasActive {
+		vpn.Stop()
 	}
 	slog.Info("VPN borrada", "kind", vpn.KindOpenVPN)
 	return a.vpnInfo(), nil
@@ -214,10 +247,11 @@ func (a *App) OpenVpnDelete() (VpnInfo, error) {
 // pudo levantar) vuelve al frontend, pero la VPN queda activada: las conexiones fallan en vez de
 // salir directo.
 func (a *App) VpnSetActive(kind string) (VpnInfo, error) {
+	vpnMu.Lock()
+	defer vpnMu.Unlock()
 	var start func() error
 	switch kind {
 	case "":
-		vpn.Stop()
 	case vpn.KindWireGuard:
 		cfg, err := a.vpnConfig()
 		if err != nil {
@@ -233,23 +267,54 @@ func (a *App) VpnSetActive(kind string) (VpnInfo, error) {
 	default:
 		return a.vpnInfo(), i18n.Err("vpn.unknownKind", kind)
 	}
-	if v := a.store.VPN(); v.Conf != "" && v.Enabled != (kind == vpn.KindWireGuard) {
-		v.Enabled = kind == vpn.KindWireGuard
-		if err := a.store.SaveVPN(v, ""); err != nil {
-			return a.vpnInfo(), i18n.Err("vpn.saveFailed", err)
-		}
-	}
-	if v := a.store.OpenVPN(); v.Conf != "" && v.Enabled != (kind == vpn.KindOpenVPN) {
-		v.Enabled = kind == vpn.KindOpenVPN
-		if err := a.store.SaveOpenVPN(v, nil); err != nil {
-			return a.vpnInfo(), i18n.Err("vpn.saveFailed", err)
-		}
+	if err := a.saveVpnSelection(kind); err != nil {
+		return a.vpnInfo(), i18n.Err("vpn.saveFailed", err) // sigue la VPN de antes, guardada y andando
 	}
 	var err error
 	if start != nil {
 		err = start()
+	} else {
+		vpn.Stop()
 	}
 	return a.vpnInfo(), err
+}
+
+// saveVpnSelection guarda que la VPN activada es kind ("" ninguna) como una sola decisión: primero
+// se activa la nueva y después se apaga la otra (nunca quedan las dos apagadas en el medio), y si
+// algo falla se deshace lo que se guardó.
+func (a *App) saveVpnSelection(kind string) error {
+	wg, ov := a.store.VPN(), a.store.OpenVPN()
+	type change struct {
+		on   bool
+		save func(on bool) error
+	}
+	var changes []change
+	if wg.Conf != "" && wg.Enabled != (kind == vpn.KindWireGuard) {
+		changes = append(changes, change{kind == vpn.KindWireGuard, func(on bool) error {
+			v := wg
+			v.Enabled = on
+			return a.store.SaveVPN(v, "")
+		}})
+	}
+	if ov.Conf != "" && ov.Enabled != (kind == vpn.KindOpenVPN) {
+		changes = append(changes, change{kind == vpn.KindOpenVPN, func(on bool) error {
+			v := ov
+			v.Enabled = on
+			return a.store.SaveOpenVPN(v, nil)
+		}})
+	}
+	if len(changes) == 2 && !changes[0].on {
+		changes[0], changes[1] = changes[1], changes[0] // la que se activa, primero
+	}
+	for i, c := range changes {
+		if err := c.save(c.on); err != nil {
+			for _, done := range changes[:i] {
+				done.save(!done.on)
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 // vpnFileMax es el tamaño máximo de un archivo de VPN (configuración, certificado o clave).
@@ -287,18 +352,18 @@ func (a *App) VpnPickFiles(kind string) (map[string]string, error) {
 }
 
 // readVpnFiles lee los archivos elegidos (nombre sin la carpeta → contenido). Los binarios (el .p12 de
-// OpenVPN) van en base64, como en el bloque <pkcs12> de un .ovpn.
+// OpenVPN) van en base64, como en el bloque <pkcs12> de un .ovpn. Dos con el mismo nombre (sin mirar
+// mayúsculas) son un error: el .ovpn los nombra así.
 func readVpnFiles(paths []string) (map[string]string, error) {
 	out := map[string]string{}
+	seen := map[string]bool{}
 	for _, p := range paths {
-		fi, err := os.Stat(p)
-		if err != nil {
-			return nil, err
+		k := strings.ToLower(filepath.Base(p))
+		if seen[k] {
+			return nil, i18n.Err("vpn.ovpnDupFile", filepath.Base(p))
 		}
-		if fi.Size() > vpnFileMax {
-			return nil, i18n.Err("vpn.fileTooBig", filepath.Base(p))
-		}
-		b, err := os.ReadFile(p)
+		seen[k] = true
+		b, err := readVpnFile(p)
 		if err != nil {
 			return nil, err
 		}
@@ -310,6 +375,23 @@ func readVpnFiles(paths []string) (map[string]string, error) {
 		out[filepath.Base(p)] = string(b)
 	}
 	return out, nil
+}
+
+// readVpnFile lee el archivo, hasta vpnFileMax (contando lo que se lee, no lo que decía antes).
+func readVpnFile(p string) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, vpnFileMax+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > vpnFileMax {
+		return nil, i18n.Err("vpn.fileTooBig", filepath.Base(p))
+	}
+	return b, nil
 }
 
 // wrapBase64 es b en base64, en líneas de 64 caracteres.

@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"strconv"
@@ -37,13 +40,18 @@ type OpenVPNConfig struct {
 	Password   string
 	DNS        []netip.Addr // dhcp-option DNS del .ovpn; vacío: los nombres se resuelven con el DNS del sistema
 	MTU        int          // 0: ovpnDefaultMTU
+	// verify-x509-name: el certificado del servidor tiene que ser este. VerifyType es "subject" (el
+	// sujeto entero, como lo escribe OpenVPN), "name" (el CN) o "name-prefix" (el CN empieza así).
+	VerifyName string
+	VerifyType string
 }
 
 // OpenVPNRemote es un servidor (remote) del .ovpn.
 type OpenVPNRemote struct {
-	Host  string
-	Port  string
-	Proto string // "udp" o "tcp"
+	Host   string
+	Port   string
+	Proto  string // "udp" o "tcp"
+	Family string // "4" o "6" si el proto lo fija (udp6, tcp4-client…); "" cualquiera
 }
 
 func (r OpenVPNRemote) String() string {
@@ -75,11 +83,14 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 	c := OpenVPNConfig{KeyDir: -1}
 	var (
 		defPort, defProto string
+		defFamily         string
 		cipher            string
 		dataCiphers       []string
 		x                 ovpnExtra
 		tag               string // bloque abierto
 		body              strings.Builder
+		inline            = map[string]bool{} // opciones con [inline]: tiene que estar su bloque
+		blocks            = map[string]bool{} // bloques que trae
 	)
 	sc := bufio.NewScanner(strings.NewReader(text))
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
@@ -92,6 +103,7 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 				if err := c.setBlock(tag, body.String(), &x); err != nil {
 					return OpenVPNConfig{}, err
 				}
+				blocks[tag] = true
 				tag = ""
 				body.Reset()
 				continue
@@ -122,19 +134,19 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 			}
 			r := OpenVPNRemote{Host: args[0], Port: arg(1)}
 			if len(args) == 3 {
-				p, ok := ovpnProto(args[2])
+				p, fam, ok := ovpnProto(args[2])
 				if !ok {
 					return OpenVPNConfig{}, bad()
 				}
-				r.Proto = p
+				r.Proto, r.Family = p, fam
 			}
 			c.Remotes = append(c.Remotes, r)
 		case "proto":
-			p, ok := ovpnProto(arg(0))
+			p, fam, ok := ovpnProto(arg(0))
 			if !ok {
 				return OpenVPNConfig{}, bad()
 			}
-			defProto = p
+			defProto, defFamily = p, fam
 		case "port", "rport":
 			defPort = arg(0)
 		case "dev", "dev-type":
@@ -185,6 +197,17 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 				return OpenVPNConfig{}, bad()
 			}
 			c.MTU = n
+		case "verify-x509-name":
+			if len(args) == 0 || len(args) > 2 || args[0] == "" {
+				return OpenVPNConfig{}, bad()
+			}
+			c.VerifyName, c.VerifyType = args[0], "subject" // el tipo por defecto de OpenVPN
+			if len(args) == 2 {
+				c.VerifyType = strings.ToLower(args[1])
+			}
+			if c.VerifyType != "subject" && c.VerifyType != "name" && c.VerifyType != "name-prefix" {
+				return OpenVPNConfig{}, bad()
+			}
 		case "secret", "http-proxy", "socks-proxy", "fragment":
 			return OpenVPNConfig{}, i18n.Err("vpn.ovpnUnsupported", k)
 		default:
@@ -196,6 +219,9 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 			}
 			if a := arg(0); a != "" && a != "[inline]" {
 				return OpenVPNConfig{}, i18n.Err("vpn.ovpnMissingFile", a, k)
+			}
+			if arg(0) == "[inline]" && k != "auth-user-pass" { // auth-user-pass [inline] sin bloque: los campos
+				inline[k] = true
 			}
 			if k == "tls-auth" && arg(1) != "" {
 				d, err := strconv.Atoi(arg(1))
@@ -209,8 +235,16 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 			}
 		}
 	}
+	if err := sc.Err(); err != nil { // una línea de más de 1 MiB: no se leyó entero
+		return OpenVPNConfig{}, i18n.Err("vpn.ovpnUnreadable", err)
+	}
 	if tag != "" {
 		return OpenVPNConfig{}, i18n.Err("vpn.ovpnUnclosed", tag)
+	}
+	for k := range inline {
+		if !blocks[k] {
+			return OpenVPNConfig{}, i18n.Err("vpn.ovpnMissingBlock", k)
+		}
 	}
 
 	if defPort == "" {
@@ -225,7 +259,7 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 			r.Port = defPort
 		}
 		if r.Proto == "" {
-			r.Proto = defProto
+			r.Proto, r.Family = defProto, defFamily
 		}
 		if n, err := strconv.Atoi(r.Port); err != nil || n < 1 || n > 65535 {
 			return OpenVPNConfig{}, i18n.Err("vpn.ovpnBadRemote", net.JoinHostPort(r.Host, r.Port))
@@ -379,8 +413,9 @@ func (c OpenVPNConfig) validate() error {
 		if _, err := ovpnStaticKey(c.TLSAuth); err != nil {
 			return i18n.Err("vpn.ovpnBadStaticKey", "tls-auth")
 		}
-		// minivpn firma tls-auth siempre como cliente (dirección 1) y con SHA1.
-		if c.KeyDir == 0 {
+		// minivpn firma tls-auth siempre como cliente (dirección 1) y con SHA1. Sin key-direction
+		// OpenVPN usa la misma clave en los dos sentidos, que tampoco es lo que hace minivpn.
+		if c.KeyDir != 1 {
 			return i18n.Err("vpn.ovpnKeyDirection")
 		}
 		if c.Auth != "SHA1" {
@@ -545,17 +580,83 @@ func ExpandOpenVPNPKCS12(text string) (string, error) {
 	return strings.Join(out, "\n"), nil
 }
 
+// verifyServer es verify-x509-name: el certificado del servidor (der, ya validado contra la CA)
+// tiene que ser el que dice el .ovpn. Si no, el handshake se corta antes de mandarle el usuario y
+// la contraseña.
+func (c OpenVPNConfig) verifyServer(der []byte) error {
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		return err
+	}
+	var ok bool
+	got := cert.Subject.CommonName
+	switch c.VerifyType {
+	case "name":
+		ok = got == c.VerifyName
+	case "name-prefix":
+		ok = strings.HasPrefix(got, c.VerifyName)
+	default:
+		got = ovpnSubject(cert)
+		ok = got == c.VerifyName
+	}
+	if !ok {
+		return fmt.Errorf("verify-x509-name: el servidor es %q y el .ovpn pide %q", got, c.VerifyName)
+	}
+	return nil
+}
+
+// ovpnSubjectNames son los nombres cortos (los de OpenSSL) de los atributos del sujeto.
+var ovpnSubjectNames = map[string]string{
+	"2.5.4.3": "CN", "2.5.4.4": "SN", "2.5.4.5": "serialNumber", "2.5.4.6": "C", "2.5.4.7": "L",
+	"2.5.4.8": "ST", "2.5.4.9": "street", "2.5.4.10": "O", "2.5.4.11": "OU", "2.5.4.12": "title",
+	"2.5.4.17": "postalCode", "2.5.4.41": "name", "2.5.4.42": "GN", "2.5.4.43": "initials",
+	"2.5.4.44": "generationQualifier", "2.5.4.46": "dnQualifier", "2.5.4.65": "pseudonym",
+	"2.5.4.97": "organizationIdentifier", "1.2.840.113549.1.9.1": "emailAddress",
+	"0.9.2342.19200300.100.1.1": "UID", "0.9.2342.19200300.100.1.25": "DC",
+}
+
+// ovpnSubject escribe el sujeto del certificado como OpenVPN para verify-x509-name (X509_NAME_print_ex
+// con XN_FLAG_SEP_CPLUS_SPC | XN_FLAG_FN_SN): "C=AR, ST=…, CN=…", en el orden del certificado.
+func ovpnSubject(cert *x509.Certificate) string {
+	var seq pkix.RDNSequence
+	if _, err := asn1.Unmarshal(cert.RawSubject, &seq); err != nil {
+		return cert.Subject.String()
+	}
+	rdns := make([]string, 0, len(seq))
+	for _, rdn := range seq {
+		atvs := make([]string, 0, len(rdn))
+		for _, atv := range rdn {
+			k := ovpnSubjectNames[atv.Type.String()]
+			if k == "" {
+				k = atv.Type.String()
+			}
+			atvs = append(atvs, k+"="+fmt.Sprint(atv.Value))
+		}
+		rdns = append(rdns, strings.Join(atvs, " + "))
+	}
+	return strings.Join(rdns, ", ")
+}
+
 // ---------- Archivos y secretos ----------
+
+// ovpnMaxSize es el tamaño máximo del .ovpn con los archivos que nombra adentro.
+const ovpnMaxSize = 4 << 20
 
 // InlineOpenVPNFiles mete en el .ovpn, como bloques, los archivos a los que apunta (ca ca.crt,
 // tls-auth ta.key 1, auth-user-pass pass.txt…) que estén en files (nombre del archivo → contenido).
-// Las rutas se comparan por el nombre del archivo, sin la carpeta. Los que no están quedan como
-// estaban (ParseOpenVPN avisa cuál falta).
-func InlineOpenVPNFiles(text string, files map[string]string) string {
+// Las rutas se comparan por el nombre del archivo, sin la carpeta y sin distinguir mayúsculas (dos
+// archivos que así se llaman igual son un error). Los que no están quedan como estaban
+// (ParseOpenVPN avisa cuál falta).
+func InlineOpenVPNFiles(text string, files map[string]string) (string, error) {
 	byName := map[string]string{}
 	for name, content := range files {
-		byName[strings.ToLower(baseName(name))] = content
+		k := strings.ToLower(baseName(name))
+		if _, dup := byName[k]; dup {
+			return "", i18n.Err("vpn.ovpnDupFile", baseName(name))
+		}
+		byName[k] = content
 	}
+	size := 0
 	var out []string
 	tag := ""
 	for _, raw := range strings.Split(text, "\n") {
@@ -576,6 +677,9 @@ func InlineOpenVPNFiles(text string, files map[string]string) string {
 		if len(f) >= 2 {
 			k := strings.ToLower(strings.TrimPrefix(f[0], "--"))
 			if content, ok := byName[strings.ToLower(baseName(f[1]))]; ok && ovpnFileOptions[k] && f[1] != "[inline]" {
+				if size += len(content); size > ovpnMaxSize { // el mismo archivo nombrado muchas veces
+					return "", i18n.Err("vpn.ovpnTooBig", ovpnMaxSize>>20)
+				}
 				if k == "tls-auth" && len(f) >= 3 {
 					out = append(out, "key-direction "+f[2])
 				}
@@ -583,9 +687,12 @@ func InlineOpenVPNFiles(text string, files map[string]string) string {
 				continue
 			}
 		}
+		if size += len(raw) + 1; size > ovpnMaxSize {
+			return "", i18n.Err("vpn.ovpnTooBig", ovpnMaxSize>>20)
+		}
 		out = append(out, raw)
 	}
-	return strings.Join(out, "\n")
+	return strings.Join(out, "\n"), nil
 }
 
 // SplitOpenVPNSecrets separa los secretos del .ovpn: devuelve el texto con los bloques <key>,
@@ -741,15 +848,15 @@ func ovpnFields(l string) []string {
 	return out
 }
 
-// ovpnProto pasa las variantes de proto (udp4, tcp-client…) a "udp" o "tcp".
-func ovpnProto(p string) (string, bool) {
-	switch strings.ToLower(p) {
-	case "udp", "udp4", "udp6":
-		return "udp", true
-	case "tcp", "tcp4", "tcp6", "tcp-client", "tcp4-client", "tcp6-client":
-		return "tcp", true
+// ovpnProto pasa las variantes de proto (udp4, tcp6-client…) a "udp" o "tcp" y la familia de IP
+// que fijan ("4", "6" o "" si cualquiera).
+func ovpnProto(p string) (proto, family string, ok bool) {
+	p = strings.TrimSuffix(strings.ToLower(p), "-client")
+	switch p {
+	case "udp", "udp4", "udp6", "tcp", "tcp4", "tcp6":
+		return p[:3], p[3:], true
 	}
-	return "", false
+	return "", "", false
 }
 
 // baseName es el nombre del archivo sin la carpeta (con / o \).
