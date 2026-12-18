@@ -20,14 +20,14 @@
 
   export let tab: Tab
 
-  // Cada categoría se despliega o se pliega. No se guarda: la pestaña abre siempre con solo Apariencia
-  // desplegada. Antes se recordaba en osat.settingsOpen; se borra lo que haya quedado.
+  // Cada categoría se despliega o se pliega. No se guarda: la pestaña abre siempre con todas plegadas.
+  // Antes se recordaba en osat.settingsOpen; se borra lo que haya quedado.
   try {
     localStorage.removeItem('osat.settingsOpen')
   } catch {
     // sin almacenamiento: no hay nada que borrar
   }
-  let opened: Record<string, boolean> = { appearance: true }
+  let opened: Record<string, boolean> = {}
   function toggle(id: string, e: Event) {
     opened = { ...opened, [id]: (e.currentTarget as HTMLDetailsElement).open }
   }
