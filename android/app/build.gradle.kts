@@ -14,8 +14,8 @@ android {
         applicationId = "ar.osat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.4.2"
+        versionCode = 27
+        versionName = "1.5.0-beta.1"
     }
 
     buildTypes {
