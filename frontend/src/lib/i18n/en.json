@@ -1256,6 +1256,7 @@
     "modeAutoBold": "Without permissions",
     "modeAutoRest": ": the AI runs whatever it wants in the terminals you share, without asking you.",
     "autoWarn": "In this mode the AI can type and run anything in the shared terminals without your approval: on a production server or in a terminal on this PC (with your files and your keys) it can delete or change anything. Share only what you want to give it.",
+    "gb": "GB",
     "maxXferLabel": "AI transfer limit",
     "maxXferNote": "The most the AI can upload or download in one request (upload_file, download_file), adding up all the files. Transfers you make yourself have no limit.",
     "permsAuto": "Permissions for this mode: Claude Code can use all the tools without asking.",

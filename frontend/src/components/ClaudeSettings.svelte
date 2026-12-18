@@ -141,7 +141,7 @@
         <span class="lbl">{$t('bridge.maxXferLabel')}</span>
         <label class="row gb">
           <input class="mono" type="number" min="1" max="10000" step="1" bind:value={maxGB} disabled={busy} on:change={saveMax} />
-          <span>GB</span>
+          <span>{$t('bridge.gb')}</span>
         </label>
         <p class="muted small">{$t('bridge.maxXferNote')}</p>
       </div>
