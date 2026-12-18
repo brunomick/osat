@@ -98,13 +98,17 @@ export async function saveOpenVpn(conf: string, files: Record<string, string>, u
   }
 }
 
-/** Borra la VPN OpenVPN guardada; false si no se pudo (y sigue como estaba). */
+/**
+ * Borra la VPN OpenVPN guardada; false si no se pudo (y sigue como estaba). Con error se vuelve a leer el estado: se
+ * pudo haber borrado igual (quedaron claves de una versión anterior).
+ */
 export async function deleteOpenVpn(): Promise<boolean> {
   try {
     apply(await api.openVpnDelete())
     return true
   } catch (e) {
     toast(errorText(e), 'error')
+    await refreshVpn()
     return false
   }
 }

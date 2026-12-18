@@ -79,7 +79,9 @@ describe('borrar OpenVPN', () => {
 
   it('si falla avisa y dice que no (el formulario no se vacía)', async () => {
     m.openVpnDelete.mockRejectedValueOnce('no se pudo borrar')
+    m.vpnGet.mockResolvedValueOnce(info(true, false))
     expect(await deleteOpenVpn()).toBe(false)
     expect(m.toast).toHaveBeenCalledWith('no se pudo borrar', 'error')
+    expect(m.vpnGet).toHaveBeenCalled() // vuelve a leer el estado
   })
 })
