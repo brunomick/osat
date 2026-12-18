@@ -4,7 +4,9 @@ The important changes in osat, in English. Versions before 0.4.0 are only in the
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.5.0-beta.2] - 2026-12-18
+
+Beta version: it brings changes that are still being tested.
 
 ### Added
 
