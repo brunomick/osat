@@ -146,6 +146,15 @@ func TestReadVpnFiles(t *testing.T) {
 	if err != nil || len(got) != 2 || got["perfil.ovpn"] != strings.Repeat("a", 10) || got["ca.crt"] != "aaa" {
 		t.Errorf("readVpnFiles = %v, %v", got, err)
 	}
+	// Un .p12 (binario) va en base64, como en el bloque <pkcs12>.
+	bin := []byte{0x30, 0x82, 0xff, 0x00, 0xfe}
+	p12 := filepath.Join(dir, "cliente.p12")
+	if err := os.WriteFile(p12, bin, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readVpnFiles([]string{p12}); err != nil || got["cliente.p12"] != base64.StdEncoding.EncodeToString(bin) {
+		t.Errorf("binario = %v, %v", got, err)
+	}
 	if got, err := readVpnFiles(nil); err != nil || len(got) != 0 {
 		t.Errorf("sin archivos (cancelado) = %v, %v", got, err)
 	}

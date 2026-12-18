@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"software.sslmate.com/src/go-pkcs12"
 )
 
 // testPKI arma una CA y un certificado de cliente firmado por ella (PEM).
@@ -527,5 +529,92 @@ func TestOpenVPNServer(t *testing.T) {
 			time.Sleep(time.Second)
 		}
 		t.Logf("después de %s: %+v", wait, Current())
+	}
+}
+
+// testP12 arma un .p12 (en base64, como el bloque <pkcs12>) con el certificado y la clave de testPKI.
+func testP12(t *testing.T, enc *pkcs12.Encoder, password string) (p12, ca string) {
+	t.Helper()
+	ca, certPEM, keyPEM := testPKI(t)
+	parse := func(s string) []byte {
+		b, _ := pem.Decode([]byte(s))
+		return b.Bytes
+	}
+	cert, err := x509.ParseCertificate(parse(certPEM))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caCert, err := x509.ParseCertificate(parse(ca))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := x509.ParsePKCS8PrivateKey(parse(keyPEM))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := enc.Encode(key, cert, []*x509.Certificate{caCert}, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(data), ca
+}
+
+// El certificado, la clave y la CA pueden venir en un .p12 (pkcs12 cliente.p12 o un bloque <pkcs12>).
+func TestOpenVPNPKCS12(t *testing.T) {
+	ta := testStaticKey(t)
+	for name, enc := range map[string]*pkcs12.Encoder{"moderno": pkcs12.Modern, "sin cifrar": pkcs12.Passwordless} {
+		p12, ca := testP12(t, enc, "")
+		// Pegado en el .ovpn.
+		c, err := ParseOpenVPN("remote vpn.example.com 1194\n<pkcs12>\n"+p12+"\n</pkcs12>\n", "", "")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if c.CA != strings.TrimSpace(ca) || c.Cert == "" || c.Key == "" {
+			t.Errorf("%s: config = %+v", name, c)
+		}
+		// Como archivo aparte, al importar: queda como <ca>, <cert> y <key> (la clave, entre los secretos).
+		conf := "remote vpn.example.com 1194\npkcs12 cliente.p12\ntls-crypt ta.key\n"
+		full, err := ExpandOpenVPNPKCS12(InlineOpenVPNFiles(conf, map[string]string{"cliente.p12": p12, "ta.key": ta}))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if strings.Contains(full, "pkcs12") || !strings.Contains(full, "<ca>") || !strings.Contains(full, "<key>") {
+			t.Errorf("%s: texto expandido:\n%s", name, full)
+		}
+		pub, secrets, _, _ := SplitOpenVPNSecrets(full)
+		if secrets["key"] == "" || strings.Contains(pub, "PRIVATE KEY") {
+			t.Errorf("%s: la clave del .p12 no quedó entre los secretos", name)
+		}
+		if _, err := ParseOpenVPN(FillOpenVPNSecrets(pub, secrets), "", ""); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// La CA del .ovpn pesa más que la del .p12.
+	p12, _ := testP12(t, pkcs12.Modern, "")
+	otherCA, _, _ := testPKI(t)
+	c, err := ParseOpenVPN("remote vpn.example.com\n<ca>\n"+otherCA+"</ca>\n<pkcs12>\n"+p12+"\n</pkcs12>\n", "", "")
+	if err != nil || c.CA != strings.TrimSpace(otherCA) {
+		t.Errorf("CA del .ovpn: %v", err)
+	}
+	full, err := ExpandOpenVPNPKCS12("remote vpn.example.com\n<ca>\n" + otherCA + "</ca>\n<pkcs12>\n" + p12 + "\n</pkcs12>\n")
+	if err != nil || strings.Count(full, "<ca>") != 1 {
+		t.Errorf("expandir con <ca>: %v\n%s", err, full)
+	}
+	// Con contraseña, o roto, avisa.
+	withPass, _ := testP12(t, pkcs12.Modern, "secreta")
+	for name, p := range map[string]string{"con contraseña": withPass, "roto": "AAAA", "no es base64": "%%%"} {
+		if _, err := ParseOpenVPN("remote vpn.example.com\n<pkcs12>\n"+p+"\n</pkcs12>\n", "", ""); err == nil {
+			t.Errorf("%s: no dio error", name)
+		}
+		if _, err := ExpandOpenVPNPKCS12("remote vpn.example.com\n<pkcs12>\n" + p + "\n</pkcs12>\n"); err == nil {
+			t.Errorf("%s: expandir no dio error", name)
+		}
+	}
+	if _, err := ParseOpenVPN("remote vpn.example.com\n<pkcs12>\n"+withPass+"\n</pkcs12>\n", "", ""); err == nil || !strings.Contains(err.Error(), "contraseña") {
+		t.Errorf("con contraseña: err = %v", err)
+	}
+	// Un .ovpn sin <pkcs12> no cambia.
+	if got, err := ExpandOpenVPNPKCS12("remote x\n<ca>\nA\n</ca>"); err != nil || got != "remote x\n<ca>\nA\n</ca>" {
+		t.Errorf("sin pkcs12: %q, %v", got, err)
 	}
 }

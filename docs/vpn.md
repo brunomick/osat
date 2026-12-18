@@ -46,8 +46,9 @@ y una OpenVPN, pero se usa una por vez.
   falta para salir por el túnel (rutas, scripts, `redirect-gateway`…) se ignora.
   - `remote` (varios: se prueban en orden), `proto` y `port`; por defecto UDP y
     1194.
-  - Certificado de cliente (`<cert>`/`<key>`, más `<extra-certs>`) y/o
-    `auth-user-pass`. `<ca>` es obligatorio.
+  - Certificado de cliente (`<cert>`/`<key>`, más `<extra-certs>`, o un `.p12`
+    sin contraseña: `pkcs12` o `<pkcs12>` en base64, que trae también la CA)
+    y/o `auth-user-pass`. La CA es obligatoria (`<ca>` o la del `.p12`).
   - `tls-auth` (solo `key-direction 1` y `auth SHA1`: minivpn firma siempre así),
     `tls-crypt` o `tls-crypt-v2`.
   - Cifrado: minivpn no negocia (no manda `IV_CIPHERS`): usa uno fijo, que el
@@ -55,14 +56,18 @@ y una OpenVPN, pero se usa una por vez.
     `data-ciphers`, si no `cipher`, si no `AES-256-GCM`. Soportados: AES-GCM
     (128/256) y AES-CBC (128/192/256); `auth` SHA1, SHA256 o SHA512.
   - Compresión: solo `compress`/`compress stub` y `comp-lzo no`.
-  - No se admiten: `dev tap`, `<connection>`, PKCS#12, `secret` (clave
-    estática), proxies, `fragment`, claves privadas con contraseña. IPv6 dentro
+  - No se admiten: `dev tap`, `<connection>`, `secret` (clave estática),
+    proxies, `fragment`, claves privadas o `.p12` con contraseña. IPv6 dentro
     del túnel tampoco (los `dhcp-option DNS` IPv6 se ignoran).
   - minivpn no verifica `remote-cert-tls` ni `verify-x509-name`: valida el
     certificado del servidor solo contra la CA.
 - Al importar se eligen el `.ovpn` y los archivos que nombra
   (`InlineOpenVPNFiles`): `ca ca.crt`, `tls-auth ta.key 1`,
-  `auth-user-pass credenciales.txt`… quedan como bloques adentro.
+  `auth-user-pass credenciales.txt`… quedan como bloques adentro. Los archivos
+  se eligen con el selector del sistema (`VpnPickFiles`); los binarios (el
+  `.p12`) viajan en base64. Al guardar, el `.p12` se convierte en `<ca>`,
+  `<cert>` y `<key>` (`ExpandOpenVPNPKCS12`), así la clave queda entre los
+  secretos como las demás.
 - La conexión con el servidor sigue en segundo plano (`StartOpenVPN` solo falla
   si la configuración no sirve): conectando, activa, no contesta o error.
   - minivpn deja los errores del handshake TLS solo en su log y espera hasta el

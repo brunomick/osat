@@ -37,6 +37,8 @@ func init() {
 		"vpn.ovpnNoCA":              {es: "falta el certificado de la CA (<ca>)", en: "the CA certificate (<ca>) is missing"},
 		"vpn.ovpnBadCA":             {es: "el certificado de la CA (<ca>) no es válido", en: "the CA certificate (<ca>) is not valid"},
 		"vpn.ovpnCertKey":           {es: "el certificado del cliente (<cert>) va con su clave privada (<key>): falta uno de los dos", en: "the client certificate (<cert>) goes with its private key (<key>): one of them is missing"},
+		"vpn.ovpnBadP12":            {es: "el archivo PKCS#12 (.p12) no es válido: %v", en: "the PKCS#12 file (.p12) is not valid: %v"},
+		"vpn.ovpnP12Password":       {es: "el archivo PKCS#12 (.p12) tiene contraseña y eso no está soportado: exportalo sin contraseña o usá el certificado y la clave en PEM", en: "the PKCS#12 file (.p12) is password-protected, which isn't supported: export it without a password or use the certificate and key in PEM"},
 		"vpn.ovpnEncryptedKey":      {es: "la clave privada (<key>) está protegida con contraseña y eso no está soportado: sacale la contraseña (openssl pkey -in cliente.key -out cliente-sin-clave.key)", en: "the private key (<key>) is password-protected, which isn't supported: remove the password (openssl pkey -in client.key -out client-nopass.key)"},
 		"vpn.ovpnBadCert":           {es: "el certificado o la clave privada del cliente no son válidos: %v", en: "the client certificate or private key is not valid: %v"},
 		"vpn.ovpnNoClientAuth":      {es: "falta con qué identificarse: el certificado del cliente (<cert> y <key>) o auth-user-pass", en: "there's nothing to authenticate with: the client certificate (<cert> and <key>) or auth-user-pass"},

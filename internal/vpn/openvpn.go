@@ -6,10 +6,14 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
+	"errors"
 	"net"
 	"net/netip"
 	"strconv"
 	"strings"
+
+	"software.sslmate.com/src/go-pkcs12"
 
 	"osat/internal/i18n"
 )
@@ -61,7 +65,7 @@ var ovpnSecretTags = []string{"key", "tls-auth", "tls-crypt", "tls-crypt-v2"}
 
 // Opciones que apuntan a un archivo (o a un bloque <opción> con [inline]).
 var ovpnFileOptions = map[string]bool{
-	"ca": true, "cert": true, "key": true, "extra-certs": true,
+	"ca": true, "cert": true, "key": true, "extra-certs": true, "pkcs12": true,
 	"tls-auth": true, "tls-crypt": true, "tls-crypt-v2": true, "auth-user-pass": true,
 }
 
@@ -73,7 +77,7 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 		defPort, defProto string
 		cipher            string
 		dataCiphers       []string
-		extraCerts        string
+		x                 ovpnExtra
 		tag               string // bloque abierto
 		body              strings.Builder
 	)
@@ -85,7 +89,7 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 		l := strings.TrimSpace(sc.Text())
 		if tag != "" {
 			if l == "</"+tag+">" {
-				if err := c.setBlock(tag, body.String(), &extraCerts); err != nil {
+				if err := c.setBlock(tag, body.String(), &x); err != nil {
 					return OpenVPNConfig{}, err
 				}
 				tag = ""
@@ -181,7 +185,7 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 				return OpenVPNConfig{}, bad()
 			}
 			c.MTU = n
-		case "pkcs12", "secret", "http-proxy", "socks-proxy", "fragment":
+		case "secret", "http-proxy", "socks-proxy", "fragment":
 			return OpenVPNConfig{}, i18n.Err("vpn.ovpnUnsupported", k)
 		default:
 			if !ovpnFileOptions[k] {
@@ -252,8 +256,15 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 	if c.Auth == "" {
 		c.Auth = "SHA1" // el de OpenVPN
 	}
-	if c.Cert != "" && extraCerts != "" {
-		c.Cert += "\n" + extraCerts // la cadena del certificado del cliente
+	// El .p12 trae el certificado del cliente, su clave y la CA (lo que venga en <cert>, <key> o <ca> pesa más).
+	if x.p12Cert != "" && c.Cert == "" && c.Key == "" {
+		c.Cert, c.Key = x.p12Cert, x.p12Key
+	}
+	if c.CA == "" {
+		c.CA = x.p12CA
+	}
+	if c.Cert != "" && x.extraCerts != "" {
+		c.Cert += "\n" + x.extraCerts // la cadena del certificado del cliente
 	}
 	if c.NeedsAuth && c.Username == "" && c.Password == "" {
 		c.Username, c.Password = strings.TrimSpace(user), pass
@@ -264,13 +275,19 @@ func ParseOpenVPN(text, user, pass string) (OpenVPNConfig, error) {
 	return c, c.validate()
 }
 
+// ovpnExtra es lo que se junta de los bloques y se resuelve al final del .ovpn.
+type ovpnExtra struct {
+	extraCerts             string
+	p12CA, p12Cert, p12Key string
+}
+
 // setBlock guarda el contenido de un bloque <tag>…</tag>.
-func (c *OpenVPNConfig) setBlock(tag, body string, extraCerts *string) error {
+func (c *OpenVPNConfig) setBlock(tag, body string, x *ovpnExtra) error {
 	body = strings.TrimSpace(body)
 	switch tag {
-	case "connection", "pkcs12", "secret":
+	case "connection", "secret":
 		return i18n.Err("vpn.ovpnUnsupported", "<"+tag+">")
-	case "ca", "cert", "key", "extra-certs", "tls-auth", "tls-crypt", "tls-crypt-v2", "auth-user-pass":
+	case "ca", "cert", "key", "extra-certs", "pkcs12", "tls-auth", "tls-crypt", "tls-crypt-v2", "auth-user-pass":
 	default:
 		return nil // <dh>, <http-proxy-user-pass>, etc.: no aplican
 	}
@@ -283,7 +300,12 @@ func (c *OpenVPNConfig) setBlock(tag, body string, extraCerts *string) error {
 	case "cert":
 		c.Cert = body
 	case "extra-certs":
-		*extraCerts = body
+		x.extraCerts = body
+	case "pkcs12":
+		var err error
+		if x.p12CA, x.p12Cert, x.p12Key, err = ovpnPKCS12(body); err != nil {
+			return err
+		}
 	case "key":
 		c.Key = body
 	case "tls-auth":
@@ -433,6 +455,94 @@ func ovpnArmored(s, begin, end string) (string, error) {
 		return "", strconv.ErrSyntax
 	}
 	return b.String(), nil
+}
+
+// ovpnPKCS12 saca de un .p12 en base64 (el contenido de <pkcs12>, como en OpenVPN) los certificados de
+// la CA, el del cliente y su clave privada, en PEM. Solo sin contraseña: como las claves cifradas, una
+// contraseña habría que pedirla cada vez.
+func ovpnPKCS12(b64 string) (ca, cert, key string, err error) {
+	data, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(b64), ""))
+	if err != nil {
+		return "", "", "", i18n.Err("vpn.ovpnBadP12", err)
+	}
+	k, crt, cas, err := pkcs12.DecodeChain(data, "")
+	if errors.Is(err, pkcs12.ErrIncorrectPassword) {
+		return "", "", "", i18n.Err("vpn.ovpnP12Password")
+	}
+	if err != nil {
+		return "", "", "", i18n.Err("vpn.ovpnBadP12", err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(k)
+	if err != nil {
+		return "", "", "", i18n.Err("vpn.ovpnBadP12", err)
+	}
+	enc := func(typ string, b []byte) string {
+		return strings.TrimSpace(string(pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: b})))
+	}
+	var cs []string
+	for _, c := range cas {
+		cs = append(cs, enc("CERTIFICATE", c.Raw))
+	}
+	return strings.Join(cs, "\n"), enc("CERTIFICATE", crt.Raw), enc("PRIVATE KEY", der), nil
+}
+
+// ExpandOpenVPNPKCS12 cambia el bloque <pkcs12> del .ovpn por los bloques <ca>, <cert> y <key> que salen
+// de él (los que el .ovpn ya trae quedan), para guardarlo como los demás: la clave, entre los secretos.
+func ExpandOpenVPNPKCS12(text string) (string, error) {
+	has := map[string]bool{}
+	for _, l := range strings.Split(text, "\n") {
+		if t, ok := ovpnOpenTag(strings.TrimSpace(l)); ok {
+			has[t] = true
+		}
+	}
+	if !has["pkcs12"] {
+		return text, nil
+	}
+	var out, body []string
+	tag := ""
+	for _, raw := range strings.Split(text, "\n") {
+		l := strings.TrimSpace(raw)
+		if tag == "pkcs12" {
+			if l != "</pkcs12>" {
+				body = append(body, l)
+				continue
+			}
+			ca, cert, key, err := ovpnPKCS12(strings.Join(body, "\n"))
+			if err != nil {
+				return "", err
+			}
+			if !has["ca"] && ca != "" {
+				out = append(out, "<ca>", ca, "</ca>")
+			}
+			if !has["cert"] && !has["key"] {
+				out = append(out, "<cert>", cert, "</cert>", "<key>", key, "</key>")
+			}
+			tag, body = "", nil
+			continue
+		}
+		if tag != "" {
+			if l == "</"+tag+">" {
+				tag = ""
+			}
+			out = append(out, raw)
+			continue
+		}
+		if t, ok := ovpnOpenTag(l); ok {
+			tag = t
+			if t != "pkcs12" {
+				out = append(out, raw)
+			}
+			continue
+		}
+		if f := ovpnFields(l); len(f) > 0 && strings.EqualFold(strings.TrimPrefix(f[0], "--"), "pkcs12") {
+			continue // pkcs12 [inline]: el bloque ya no está
+		}
+		out = append(out, raw)
+	}
+	if tag == "pkcs12" { // sin cerrar: ParseOpenVPN lo marca
+		return text, nil
+	}
+	return strings.Join(out, "\n"), nil
 }
 
 // ---------- Archivos y secretos ----------

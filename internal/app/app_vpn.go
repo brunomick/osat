@@ -1,10 +1,12 @@
 package app
 
 import (
+	"encoding/base64"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -149,7 +151,11 @@ func (a *App) VpnDelete() (VpnInfo, error) {
 // vacía, la guardada. Si la VPN estaba activada, se reinicia con la configuración nueva.
 func (a *App) OpenVpnSave(conf string, files map[string]string, username, password string) (VpnInfo, error) {
 	conf = strings.TrimSpace(strings.ReplaceAll(conf, "\r\n", "\n"))
-	pub, secrets, inUser, inPass := vpn.SplitOpenVPNSecrets(vpn.InlineOpenVPNFiles(conf, files))
+	full, err := vpn.ExpandOpenVPNPKCS12(vpn.InlineOpenVPNFiles(conf, files))
+	if err != nil {
+		return a.vpnInfo(), err
+	}
+	pub, secrets, inUser, inPass := vpn.SplitOpenVPNSecrets(full)
 	old := a.store.OpenVPN()
 	stored := map[string]string{}
 	if old.Conf != "" {
@@ -268,7 +274,7 @@ func (a *App) VpnPickFiles(kind string) (map[string]string, error) {
 			paths = []string{p}
 		}
 	case vpn.KindOpenVPN:
-		opts.Filters = []runtime.FileFilter{{DisplayName: i18n.T("vpn.filterOpenVPN"), Pattern: "*.ovpn;*.conf;*.crt;*.pem;*.key;*.txt"}, all}
+		opts.Filters = []runtime.FileFilter{{DisplayName: i18n.T("vpn.filterOpenVPN"), Pattern: "*.ovpn;*.conf;*.crt;*.pem;*.key;*.p12;*.pfx;*.txt"}, all}
 		p, err := nativeOpenMultipleFilesDialog(a.ctx, opts)
 		if err != nil {
 			return nil, err
@@ -280,7 +286,8 @@ func (a *App) VpnPickFiles(kind string) (map[string]string, error) {
 	return readVpnFiles(paths)
 }
 
-// readVpnFiles lee los archivos elegidos (nombre sin la carpeta → contenido).
+// readVpnFiles lee los archivos elegidos (nombre sin la carpeta → contenido). Los binarios (el .p12 de
+// OpenVPN) van en base64, como en el bloque <pkcs12> de un .ovpn.
 func readVpnFiles(paths []string) (map[string]string, error) {
 	out := map[string]string{}
 	for _, p := range paths {
@@ -295,7 +302,22 @@ func readVpnFiles(paths []string) (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
+		ext := strings.ToLower(filepath.Ext(p))
+		if ext == ".p12" || ext == ".pfx" || !utf8.Valid(b) {
+			out[filepath.Base(p)] = wrapBase64(b)
+			continue
+		}
 		out[filepath.Base(p)] = string(b)
 	}
 	return out, nil
+}
+
+// wrapBase64 es b en base64, en líneas de 64 caracteres.
+func wrapBase64(b []byte) string {
+	s := base64.StdEncoding.EncodeToString(b)
+	var lines []string
+	for len(s) > 64 {
+		lines, s = append(lines, s[:64]), s[64:]
+	}
+	return strings.Join(append(lines, s), "\n")
 }

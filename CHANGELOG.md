@@ -8,7 +8,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Agregado
 
-- **VPN OpenVPN, junto a WireGuard**: en *Ajustes → VPN* se importa el `.ovpn` junto con los archivos que nombra (`ca.crt`, `cliente.crt`, `cliente.key`, `ta.key`…) o se pega con todo adentro, y se completan usuario y contraseña si los pide. Funciona por UDP o TCP, con certificado de cliente y/o usuario y contraseña, y con `tls-auth`, `tls-crypt` o `tls-crypt-v2`. Como WireGuard, es solo para osat: no instala drivers ni toca la red del equipo. Las claves privadas y la contraseña se guardan cifradas. Si el servidor deja de contestar o pide renegociar las claves, osat se vuelve a conectar solo (con la misma IP, las conexiones abiertas siguen).
+- **VPN OpenVPN, junto a WireGuard**: en *Ajustes → VPN* se importa el `.ovpn` junto con los archivos que nombra (`ca.crt`, `cliente.crt`, `cliente.key`, `cliente.p12`, `ta.key`…) o un `.ovpn` con todo adentro, y se completan usuario y contraseña si los pide. Funciona por UDP o TCP, con certificado de cliente (en PEM o en un `.p12` sin contraseña) y/o usuario y contraseña, y con `tls-auth`, `tls-crypt` o `tls-crypt-v2`. Como WireGuard, es solo para osat: no instala drivers ni toca la red del equipo. Las claves privadas y la contraseña se guardan cifradas. Si el servidor deja de contestar o pide renegociar las claves, osat se vuelve a conectar solo (con la misma IP, las conexiones abiertas siguen).
 - **Con WireGuard y OpenVPN configuradas**, el escudo de la barra lateral pregunta cuál activar en un menú; se usa una por vez. En *Ajustes → VPN* se elige cuál está activa.
 
 ## [1.4.2] - 2026-12-03
